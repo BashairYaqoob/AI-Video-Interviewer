@@ -38,11 +38,10 @@ app = FastAPI(title="AI Video Interviewer - Token Server")
 # Permissive CORS for local hackathon development only.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://127.0.0.1:5501", "http://localhost:5501"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 def _random_suffix(length: int = 6) -> str:
     return "".join(random.choices(string.ascii_lowercase + string.digits, k=length))

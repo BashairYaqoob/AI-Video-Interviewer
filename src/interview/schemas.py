@@ -10,6 +10,13 @@ from typing import List
 
 from pydantic import BaseModel, Field
 
+class GitHubCitation(BaseModel):
+    """Structured evidence link for a GitHub-grounded question, so
+    grounding can be verified deterministically against github.json
+    rather than trusted from question text alone."""
+    repo_name: str
+    file_path: str = ""
+    cited_snippet: str = ""  # short excerpt actually pulled from evidence
 
 class QuestionRecord(BaseModel):
     question_id: str
@@ -20,6 +27,8 @@ class QuestionRecord(BaseModel):
     question_type: str       # "core_competency" | "resume" | "github" |
                               # "gap_probe" | "behavioral" | "follow_up" | "closing"
     follow_up_strategy: str
+    
+    github_citation: GitHubCitation | None = None   # NEW, backward-compatible (defaults None)
 
 
 class InterviewPlan(BaseModel):

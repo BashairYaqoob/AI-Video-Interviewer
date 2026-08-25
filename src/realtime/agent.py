@@ -29,6 +29,8 @@ from livekit import agents
 from livekit.agents import Agent, AgentServer, AgentSession, TurnHandlingOptions
 from livekit.plugins import google
 from google.genai import types
+import os
+from livekit.plugins import simli
 
 from langgraph.types import Command
 
@@ -47,6 +49,9 @@ from src.interview.checkpointer import open_sqlite_checkpointer
 from src.interview.hitl import HITLController
 from src.interview.plan_approval import get_approved_questions
 
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("livekit.plugins.simli").setLevel(logging.DEBUG)
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -54,7 +59,6 @@ logger = logging.getLogger(__name__)
 OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
 
 POLL_INTERVAL_SECONDS = 3.0
-
 
 def _load_prep_artifacts():
     """Loads the output of the offline prep pipeline, and the recruiter's
@@ -416,6 +420,22 @@ async def ai_interviewer(ctx: agents.JobContext):
                     processing_answer["value"] = False
 
             asyncio.create_task(process_answer())
+
+        sk = os.getenv("SIMLI_API_KEY")
+        sf = os.getenv("SIMLI_FACE_ID")
+        logger.info("SIMLI CHECK -> key_present=%s key_len=%s face_id=%r", bool(sk), len(sk or ""), sf)
+
+        simli_avatar = simli.AvatarSession(
+            simli_config=simli.SimliConfig(
+                api_key=os.getenv("SIMLI_API_KEY"),
+                face_id=os.getenv("SIMLI_FACE_ID"),
+            ),
+        )   
+        try:
+            await simli_avatar.start(session, room=ctx.room)
+            logger.info("Simli avatar.start() returned OK")
+        except Exception:
+            logger.exception("Simli avatar failed to start")
 
         await session.start(
             agent=Interviewer(resume.candidate_name),

@@ -16,13 +16,14 @@ from __future__ import annotations
 import base64
 import os
 import re
-from pathlib import Path
+from pathlib import Path 
+from pathlib import Path  as PathLib
 from typing import List, Optional
 
 import requests
 from dotenv import load_dotenv
 
-from src.ingestion.schemas import GitHubEvidence, RepoEvidence
+from src.ingestion.schemas import GitHubEvidence, RepoEvidence, CodeSnippet
 
 load_dotenv()
 
@@ -36,6 +37,17 @@ GITHUB_URL_PATTERN = re.compile(
     r"github\.com/([A-Za-z0-9\-]+)(?:/([A-Za-z0-9_.\-]+))?", re.IGNORECASE
 )
 
+SOURCE_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rb",
+    ".cpp", ".c", ".cs", ".rs", ".php", ".swift", ".kt",
+}
+EXCLUDED_PATH_PARTS = {
+    "node_modules", "venv", ".venv", "__pycache__", ".git",
+    "dist", "build", "vendor", "migrations", "test", "tests",
+    "fixtures", "static", "assets",
+}
+MAX_FILES_PER_REPO = 3
+MAX_SNIPPET_CHARS = 1200
 
 def extract_github_username(text: str) -> Optional[str]:
     """Finds the first github.com/<username> reference in a block of text."""
@@ -86,6 +98,57 @@ def fetch_repo_readme(username: str, repo_name: str, session=None) -> str:
         return ""
     return decoded[:1000]  # evidence excerpt, not the full README
 
+def _is_candidate_source_file(path: str) -> bool:
+    lower_parts = path.lower().split("/")
+    if any(part in EXCLUDED_PATH_PARTS for part in lower_parts):
+        return False
+    return Path(path).suffix.lower() in SOURCE_EXTENSIONS
+
+
+def fetch_repo_file_tree(username: str, repo_name: str, branch: str, session=None) -> List[str]:
+    """Candidate source-file paths via the git trees API (one recursive call)."""
+    session = session or requests.Session()
+    data = _get(
+        f"{GITHUB_API_BASE}/repos/{username}/{repo_name}/git/trees/{branch}?recursive=1",
+        session,
+    )
+    if not data or "tree" not in data:
+        return []
+    paths = [
+        item["path"] for item in data["tree"]
+        if item.get("type") == "blob" and _is_candidate_source_file(item.get("path", ""))
+    ]
+    # Prefer shallower, "entry point"-looking files first (e.g. app.py over
+    # deeply nested utils).
+    paths.sort(key=lambda p: (p.count("/"), len(p)))
+    return paths
+
+
+def fetch_file_content(username: str, repo_name: str, path: str, session=None) -> str:
+    session = session or requests.Session()
+    data = _get(
+        f"{GITHUB_API_BASE}/repos/{username}/{repo_name}/contents/{path}",
+        session,
+    )
+    if not data or "content" not in data:
+        return ""
+    try:
+        decoded = base64.b64decode(data["content"]).decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+    return decoded[:MAX_SNIPPET_CHARS]
+
+
+def fetch_repo_code_snippets(username: str, repo_name: str, branch: str, session=None) -> List[CodeSnippet]:
+    session = session or requests.Session()
+    candidate_paths = fetch_repo_file_tree(username, repo_name, branch, session)[:MAX_FILES_PER_REPO]
+    snippets = []
+    for path in candidate_paths:
+        content = fetch_file_content(username, repo_name, path, session)
+        if not content.strip():
+            continue
+        snippets.append(CodeSnippet(path=path, content=content, language=Path(path).suffix.lstrip(".")))
+    return snippets
 
 def build_github_evidence(username: str, session=None) -> GitHubEvidence:
     """
@@ -98,14 +161,17 @@ def build_github_evidence(username: str, session=None) -> GitHubEvidence:
     repo_evidence = []
     for repo in repos:
         name = repo.get("name", "")
+        branch = repo.get("default_branch", "main")
         languages = fetch_repo_languages(username, name, session)
         readme_excerpt = fetch_repo_readme(username, name, session)
+        code_snippets = fetch_repo_code_snippets(username, name, branch, session)
         repo_evidence.append(
             RepoEvidence(
                 name=name,
                 description=repo.get("description") or "",
                 languages=languages,
                 readme_excerpt=readme_excerpt,
+                code_snippets=code_snippets, 
                 stars=repo.get("stargazers_count", 0),
                 last_updated=repo.get("updated_at", "") or "",
                 url=repo.get("html_url", "") or "",

@@ -38,9 +38,10 @@ was added.
 | LiveKit Cloud + Agents + Google plugin | ✅ |
 | Browser client (token server + `web/index.html`) | ✅ |
 | Document ingestion (JD/resume parsing) | ✅ |
-| GitHub grounding (evidence collection) | ✅ |
+| GitHub grounding — evidence collection (repo/README) | ✅ |
+| GitHub grounding — real source-file fetching + citation validator | ✅ |
 | Gap analysis | ✅ |
-| Question planner | ✅ |
+| Question planner (v2, code-grounded) | ✅ |
 | LangGraph interview engine (typed state, conditional edges) | ✅ |
 | Live LiveKit + Gemini Realtime interview loop | ✅ |
 | SQLite persistence (`AsyncSqliteSaver`) | ✅ |
@@ -48,14 +49,14 @@ was added.
 | Runtime HITL controller (pause/resume/skip/override/terminate) | ✅ |
 | Pre-interview plan approval gate | ✅ |
 | External HITL control surface (separate API process) | ✅ |
-| Visible AI video face/avatar | ⏳ not started |
-| GitHub-grounded question proof (≥3 questions) | ⏳ not verified live |
+| Visible AI video face/avatar (Simli) | ✅ |
+| GitHub-grounded question proof (≥3 questions, deterministic) | ✅ (validator built; not yet exercised in a live interview) |
 | Guardrails (banned questions, evidence-required scoring) | ⏳ not started |
 | Final scoring / scorecard / PDF | ⏳ not started |
 | MCP server | ⏳ not started |
+| Live behavior validation (8+ min, barge-in, silence, bluff, etc.) | ⏳ not yet run |
 | 5-persona evaluation | ⏳ not started |
-| Prompt v1→v2 iteration docs | ⏳ not started |
-
+| Prompt v1→v2 iteration docs | ⏳ partially started (question_planner only) |
 ---
 
 ## How we got here (condensed history)
@@ -144,6 +145,40 @@ loop was added inside `ai_interviewer()`
 and reacts — ending the interview on an external terminate, muting
 turn-taking on pause, and (guarded against racing a real candidate
 answer) advancing past the current question on an external skip.
+
+
+**Visible AI avatar (Phase 4).** Integrated Simli's `AvatarSession` via
+`livekit-plugins-simli`, joining as a second, distinct room participant
+that publishes lip-synced video while `AgentSession` continues to drive
+audio/turn logic unchanged. Root cause of an initial "avatar never
+joins, no errors anywhere" symptom: stale placeholder values
+(`your_key_here` / `your_face_id_here`) had been set as real Windows
+environment variables at some point, and `load_dotenv()`'s default
+behavior of not overriding existing environment variables meant every
+`.env` edit was being silently ignored. Fixed by removing the stray
+OS-level variables and switching to `load_dotenv(override=True)` so a
+project `.env` file can never again be silently shadowed this way.
+
+**GitHub grounding (Phase 6).** The offline evidence pipeline
+originally only fetched repo-level metadata (description, languages, a
+1000-char README excerpt) — nothing that could ground a question in
+actual code. Extended `src/ingestion/github.py` to additionally pull a
+small number of real source files per repo via the git trees API
+(excluding non-source paths like `node_modules`, `tests`, `dist`), and
+extended `QuestionRecord` with an optional `github_citation` field
+(repo name, file path, verbatim snippet). `question_planner_v2.txt`
+requires the LLM to populate `github_citation` with a real, verbatim
+excerpt for every `question_type: "github"` question. Grounding is not
+trusted from the LLM's output alone: `src/interview/github_grounding.py`
+deterministically re-checks each citation against the actual fetched
+`github.json` evidence (repo exists, file was actually fetched, snippet
+is a real substring of that file's content) and requires at least 3
+questions to pass before the pipeline is considered to satisfy this
+brief requirement. `run_prep_pipeline.py` runs this check automatically
+and prints a per-question pass/fail report; the pipeline exits non-zero
+on failure without deleting the generated plan, so a recruiter can
+still inspect/edit a failing plan via `approve_plan.py` rather than
+have it silently discarded.
 
 ---
 
@@ -234,6 +269,12 @@ answer) advancing past the current question on an external skip.
    able to verify it against the installed package version at the
    time; confirmed working in practice via live testing since, but
    worth being aware of if the package is ever upgraded.
+8. **GitHub grounding validator has not yet been exercised inside a
+   real live interview** — it currently runs only as part of the
+   offline prep pipeline, verifying the *plan*, not that the spoken
+   questions during a live call actually referenced the cited code
+   correctly. That's part of the still-pending Phase 5 live behavior
+   validation pass.
 
 ---
 

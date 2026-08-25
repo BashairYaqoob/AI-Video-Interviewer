@@ -45,16 +45,20 @@ class Resume(BaseModel):
     github_url: str = ""
     claims: List[ClaimEvidence] = Field(default_factory=list)
 
+class CodeSnippet(BaseModel):
+    path: str
+    content: str = ""  # truncated excerpt, not full file
+    language: str = ""
 
 class RepoEvidence(BaseModel):
     name: str
     description: str = ""
     languages: List[str] = Field(default_factory=list)
     readme_excerpt: str = ""
+    code_snippets: List[CodeSnippet] = Field(default_factory=list)   # NEW
     stars: int = 0
     last_updated: str = ""
     url: str = ""
-
 
 class GitHubEvidence(BaseModel):
     username: str

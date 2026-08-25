@@ -35,6 +35,25 @@ def _get_client() -> genai.Client:
         raise RuntimeError("GEMINI_API_KEY or GOOGLE_API_KEY not set in .env")
     return genai.Client(api_key=API_KEY)
 
+def _format_github_context(github_evidence: GitHubEvidence) -> str:
+    if not github_evidence.repositories:
+        return "(no GitHub repositories found)"
+    blocks = []
+    for repo in github_evidence.repositories:
+        if repo.code_snippets:
+            snippet_block = "\n".join(
+                f"    FILE: {s.path}\n    ---\n{s.content[:600]}\n    ---"
+                for s in repo.code_snippets
+            )
+        else:
+            snippet_block = "    (no source files fetched)"
+        blocks.append(
+            f"- REPO: {repo.name}\n"
+            f"  languages: {repo.languages}\n"
+            f"  readme_excerpt: {repo.readme_excerpt[:300]!r}\n"
+            f"  code files:\n{snippet_block}"
+        )
+    return "\n".join(blocks)
 
 def build_question_plan(
     jd: JobDescription,
@@ -43,13 +62,9 @@ def build_question_plan(
     gap_analysis: GapAnalysis,
 ) -> InterviewPlan:
     client = _get_client()
-    instructions = _load_prompt("question_planner_v1.txt")
+    instructions = _load_prompt("question_planner_v2.txt")
 
-    github_summary = "\n".join(
-        f"- {repo.name}: languages={repo.languages}, "
-        f"readme_excerpt={repo.readme_excerpt[:300]!r}"
-        for repo in github_evidence.repositories
-    ) or "(no GitHub repositories found)"
+    github_summary = _format_github_context(github_evidence)
 
     gap_summary = (
         f"Matched: {[e.requirement for e in gap_analysis.matched]}\n"

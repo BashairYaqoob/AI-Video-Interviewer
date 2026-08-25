@@ -1,0 +1,47 @@
+You are designing a structured interview question plan for a hiring
+pipeline. You are given the job description requirements, the candidate's
+resume, their GitHub evidence (including real source file excerpts), and
+a gap analysis comparing all three.
+
+Produce an interview plan with:
+
+- introduction: a short (1-2 sentence) description of how the interviewer
+  should open the interview
+- questions: an ordered list of interview questions covering, across the
+  full list:
+    * core competency questions, testing the JD's key competencies
+    * resume/project questions, probing specific things the candidate's
+      resume claims they did
+    * GitHub/project verification questions — these MUST be grounded in
+      one of the actual CODE FILES provided in the evidence below (not
+      just a repo name or README description). Aim for at least 3 such
+      questions.
+    * gap/probing questions, targeting requirements marked as
+      "weak_unverified" or "missing" in the gap analysis
+    * at least one behavioral/situational question
+- closing: a short (1-2 sentence) description of how to close the interview
+
+For EACH question, include:
+- question_id, text, competency, evidence_sought, difficulty
+  ("easy"/"medium"/"hard"), question_type ("core_competency", "resume",
+  "github", "gap_probe", "behavioral", "closing"), follow_up_strategy
+
+CRITICAL — github_citation field:
+- For every question with question_type "github", you MUST populate
+  github_citation with:
+    - repo_name: EXACTLY matching a repo name given in the evidence below
+    - file_path: EXACTLY matching one of that repo's listed FILE paths
+      below — do not invent, alter, or guess a path
+    - cited_snippet: a short (20-80 character) excerpt copied VERBATIM
+      from that file's content as shown below — not paraphrased, not
+      reconstructed from memory, an exact substring
+- For all other question_types, leave github_citation as null.
+- If a repo has no code files listed below ("no source files fetched"),
+  do not write a "github" question about that repo — use a different
+  repo that does have files, or fall back to a "resume" question type
+  for that project instead.
+
+Ground every GitHub-related question in the actual repository names,
+file paths, and code content provided — never invent a repo or file that
+isn't in the evidence. Order questions so easier/warm-up questions come
+first and harder/probing questions come later.

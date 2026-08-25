@@ -52,7 +52,7 @@
 
       let data;
       try {
-        const res = await fetch("/token");
+        const res = await fetch('http://127.0.0.1:8000/token');
         data = await res.json();
         if (data.error) throw new Error(data.error);
       } catch (err) {
@@ -88,6 +88,12 @@
             pendingAudioEl = audioEl;
             enableAudioBtn.style.display = "inline-block";
           });
+        } 
+        else if (track.kind === "video") {
+          const videoEl = track.attach();
+          videoEl.style.width = "100%";
+          videoEl.style.borderRadius = "8px";
+          document.body.insertBefore(videoEl, document.getElementById("status"));
         }
       });
 

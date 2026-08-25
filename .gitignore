@@ -1,5 +1,22 @@
 .env
 .env.*
 !.env.example
+
 .venv/
 __pycache__/
+*.pyc
+
+# Logs
+agent_log.txt
+*.log
+
+# Runtime-generated interview data — regenerated per run, may contain
+# candidate PII (transcripts, answers), shouldn't live in version control
+output/*.sqlite
+output/*.sqlite-journal
+output/*.sqlite-wal
+output/*.sqlite-shm
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
