@@ -94,9 +94,20 @@ def main() -> int:
             store.create(interview_id, jd_file=str(jd_path), resume_file=str(resume_path))
             print(f"interview_id: {interview_id}\nRunning prep graph (parse -> GitHub -> gaps -> plan -> validate)...")
             state = PrepState(interview_id=interview_id, jd_path=str(jd_path), resume_path=str(resume_path))
-            graph.invoke(state.model_dump(), {"configurable": {"thread_id": f"prep-{interview_id}"}})
+            try:
+                graph.invoke(state.model_dump(), {"configurable": {"thread_id": f"prep-{interview_id}"}})
+            except Exception as exc:
+                print(f"\nPrep stopped: {type(exc).__name__}: {exc}")
+                print("Completed steps are checkpointed. Fix the cause, then continue with:")
+                print(f"  python scripts/run_prep.py --id {interview_id}")
+                return 1
 
         cfg = {"configurable": {"thread_id": f"prep-{interview_id}"}}
+        snapshot = graph.get_state(cfg)
+        if args.id and snapshot.next and snapshot.next != ("recruiter_review",):
+            # A previous run crashed mid-graph (e.g. network error): continue from the last checkpoint.
+            print(f"Resuming interrupted prep at {snapshot.next}...")
+            graph.invoke(None, cfg)
         while True:
             snapshot = graph.get_state(cfg)
             if not snapshot.next:

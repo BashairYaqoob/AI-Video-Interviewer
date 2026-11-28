@@ -12,6 +12,7 @@ import logging
 import time
 from typing import Protocol, Type, TypeVar
 
+import httpx
 from pydantic import BaseModel
 
 from src import config
@@ -38,7 +39,7 @@ class LLMUnavailable(RuntimeError):
 
 
 class GeminiLLM:
-    def __init__(self, model: str | None = None, max_attempts: int = 3, backoff_s: float = 2.0):
+    def __init__(self, model: str | None = None, max_attempts: int = 4, backoff_s: float = 3.0):
         if not config.GEMINI_API_KEY:
             raise LLMUnavailable("GEMINI_API_KEY (or GOOGLE_API_KEY) is not set in .env")
         from google import genai
@@ -72,7 +73,9 @@ class GeminiLLM:
                 last_exc = exc
                 if getattr(exc, "code", None) not in RETRYABLE_STATUS:
                     raise LLMUnavailable(str(exc)) from exc
-            except (TimeoutError, ValueError) as exc:  # ValueError: bad JSON
+            except (TimeoutError, ValueError, ConnectionError, OSError, httpx.TransportError) as exc:
+                # ValueError: bad JSON. TransportError: connection dropped / reset / timed out
+                # before Google answered ("Server disconnected without sending a response").
                 last_exc = exc
             wait = self.backoff_s * attempt
             logger.warning("%s attempt %d/%d failed (%s); retrying in %.1fs",
