@@ -31,6 +31,10 @@ print(f"   GOOGLE_API_KEY: {masked(os.getenv('GOOGLE_API_KEY', ''))}")
 if os.getenv("GEMINI_API_KEY") and os.getenv("GOOGLE_API_KEY") and os.getenv("GEMINI_API_KEY") != os.getenv("GOOGLE_API_KEY"):
     print("   ! Two DIFFERENT keys are set. The project uses GEMINI_API_KEY; remove GOOGLE_API_KEY from .env")
     print("     and from Windows: [Environment]::SetEnvironmentVariable('GOOGLE_API_KEY', $null, 'User')")
+env_file = config.ROOT_DIR / ".env"
+if env_file.exists() and any(l.strip().startswith("GOOGLE_API_KEY") and l.split("=", 1)[-1].strip()
+                             for l in env_file.read_text(encoding="utf-8").splitlines()):
+    print("   ! GOOGLE_API_KEY is set inside .env: delete that line.")
 if not config.GEMINI_API_KEY:
     sys.exit("   x No key. Put GEMINI_API_KEY=... in .env")
 
@@ -44,8 +48,9 @@ except OSError as exc:
 print(f"\n3. Request with model {config.GEMINI_TEXT_MODEL!r}")
 from google import genai  # noqa: E402
 
+client = genai.Client(api_key=config.GEMINI_API_KEY)  # keep a reference: a discarded Client closes its connection
 try:
-    reply = genai.Client(api_key=config.GEMINI_API_KEY).models.generate_content(
+    reply = client.models.generate_content(
         model=config.GEMINI_TEXT_MODEL, contents="Reply with exactly: GEMINI CONNECTION WORKS")
     print(f"   ok: {reply.text.strip()}")
 except Exception as exc:  # show the real reason, not a traceback
