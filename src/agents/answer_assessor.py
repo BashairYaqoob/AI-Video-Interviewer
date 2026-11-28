@@ -78,6 +78,18 @@ WORDS_AS_NUMBERS = re.compile(
     r"\b(two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty|hundred|thousand|million|half)\b", re.I)
 
 
+_STOPWORDS = {
+    "with", "that", "this", "what", "when", "where", "which", "your", "you", "have", "from", "they", "them",
+    "then", "than", "there", "their", "were", "been", "being", "about", "would", "could", "should", "into",
+    "some", "just", "like", "also", "very", "really", "much", "more", "most", "will", "does", "did", "done",
+    "those", "these", "here", "how", "why", "walk", "through", "tell", "about", "used", "uses",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]{4,}", text.lower()) if w not in _STOPWORDS}
+
+
 def clean(text: str) -> str:
     text = FILLERS.sub(" ", text or "")
     return re.sub(r"\s+", " ", text).strip()
@@ -224,13 +236,13 @@ def assess_answer(
 
     # --- off topic ---------------------------------------------------------
     if question is not None and wc >= 12 and not tech_hits:
-        q_words = {w for w in re.findall(r"[a-z]{4,}", (question.text + " " + question.competency).lower())}
-        if not q_words & set(re.findall(r"[a-z]{4,}", low)):
+        q_words = _content_words(question.text + " " + question.competency)
+        if not q_words & _content_words(low):
             signals.append("no overlap with the question or any technical term")
             return AnswerAssessment(quality="off_topic", word_count=wc, specificity=round(specificity, 2),
                                     signals=signals, missing=missing)
 
-    if specificity >= 6 and wc >= 35:
+    if specificity >= 6 and wc >= 20:
         quality = "strong"
     elif specificity >= 3 or (wc >= 40 and specificity >= 2) or (admits_gap and specificity >= 1.5):
         quality = "adequate"

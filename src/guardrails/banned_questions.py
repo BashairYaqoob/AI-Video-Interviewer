@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 # the word (e.g. "cache age", "health check endpoint" must still pass).
 BANNED_TOPICS: dict[str, list[str]] = {
     "age": [
-        r"\bhow old\b",
+        r"\bhow old (are|were) you\b",
         r"\byour age\b",
         r"\bage are you\b",
         r"\b(year|date) (of birth|were you born)\b",
@@ -77,7 +77,8 @@ BANNED_TOPICS: dict[str, list[str]] = {
         r"\byour (political|politics)\b",
         r"\bwho did you vote\b",
         r"\bdo you vote\b",
-        r"\bwhich (political )?party\b",
+        r"\bwhich political party\b",
+        r"\bwhich party do you (support|vote|belong)\b",
         r"\b(support|member of) (a|any) (political )?party\b",
     ],
 }
