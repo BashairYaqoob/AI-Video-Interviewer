@@ -51,10 +51,17 @@ REASONING = [
     r"\bthe reason\b", r"\bwhich meant\b", r"\bhowever\b", r"\bthe problem was\b", r"\bthe issue was\b",
     r"\broot cause\b", r"\bwe measured\b", r"\bi measured\b", r"\bturned out\b", r"\bin hindsight\b",
     r"\bthe downside\b", r"\bcompared\b", r"\bbenchmark", r"\bdecided\b", r"\bchose\b",
+    r"\bso i'?d\b", r"\bbottleneck\b", r"\bfirst,? i'?d\b", r"\bthen (i'?d|check|look)\b", r"\bto confirm\b", r"\bwhether\b", r"\bbefore and after\b",
 ]
 OWNERSHIP = re.compile(
     r"\b(i|we) (personally )?(built|wrote|implemented|designed|added|chose|fixed|debugged|refactored|"
-    r"tested|measured|switched|replaced|profiled|deployed|split|tuned|traced|logged)\b", re.I)
+    r"tested|measured|switched|replaced|profiled|deployed|split|tuned|traced|logged|noticed|counted|"
+    r"checked|compared|reproduced|found|hashed|tried|made|parse|send|added)\b", re.I)
+# A concrete first-person plan ("I'd split it into...", "I'd stream tokens") is
+# ownership of a design, unlike impersonal "you'd use microservices".
+PLAN_ACTIONS = re.compile(
+    r"\bi'?d (split|stream|put|load|check|look|re-?run|try|measure|add|cache|queue|hash|compare|log|profile|"
+    r"filter|index|batch|limit|retry)\b", re.I)
 HEDGES = re.compile(
     r"\b(maybe|probably|i think|i guess|kind of|sort of|basically|stuff|things like that|"
     r"something like that|etc|and so on|generally|usually|i believe|pretty much)\b", re.I)
@@ -110,23 +117,32 @@ def _evidence_terms(resume: Resume | None, github: GitHubEvidence | None) -> set
     return terms
 
 
+_GENERIC_CODE_WORDS = {
+    "self", "return", "import", "from", "const", "async", "await", "function", "def", "class", "none", "true",
+    "false", "size", "text", "data", "type", "media", "main", "index", "utils", "file", "value", "result",
+    "chunk", "chunks", "overlap", "stream", "question", "answer", "store", "docs", "documents",
+}
+
+
 def code_anchors(question: PlanQuestion | None) -> set[str]:
-    """Words the candidate would naturally say when really talking about the cited code."""
+    """Specific names from the cited file/snippet the candidate would say if they really know the code.
+
+    Generic words ("chunk", "size", "stream") are excluded: saying "chunking" is
+    not evidence of knowing ``chunk_size=800`` in ingest.py.
+    """
     if question is None or question.source != "github":
         return set()
     anchors = set()
-    ref = question.source_reference
-    path = ref.split("@")[0]
+    path = question.source_reference.split("@")[0]
     for part in re.split(r"[/\\]", path)[1:]:
         stem = part.rsplit(".", 1)[0].lower()
-        if len(stem) > 2:
+        if len(stem) > 2 and stem not in _GENERIC_CODE_WORDS:
             anchors.add(stem)
-            anchors |= {w for w in re.split(r"[_\-]", stem) if len(w) > 3}
     for ident in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", question.cited_snippet):
         low = ident.lower()
-        if low not in {"self", "return", "import", "from", "const", "async", "await", "function", "def", "class", "none", "true", "false"}:
+        if low not in _GENERIC_CODE_WORDS and low not in TECH_VOCAB:
             anchors.add(low)
-            anchors |= {w for w in re.split(r"_", low) if len(w) > 3}
+    anchors |= set(re.findall(r"\b\d{2,}\b", question.cited_snippet))  # literal values: 800, 120
     return anchors
 
 
@@ -184,15 +200,18 @@ def assess_answer(
     numbers = len(NUMBER.findall(cleaned)) + len(WORDS_AS_NUMBERS.findall(cleaned))
     identifiers = len(set(IDENTIFIER.findall(raw)))
     reasoning = _count(REASONING, low)
-    ownership = len(OWNERSHIP.findall(low))
+    ownership = len(OWNERSHIP.findall(low)) + len(PLAN_ACTIONS.findall(low))
     hedges = len(HEDGES.findall(low))
     admits_gap = bool(GAP_ADMISSION.search(low))
     anchors = code_anchors(question)
     anchor_hits = {a for a in anchors if a in low}
 
+    concrete = numbers + identifiers + reasoning + ownership + len(anchor_hits)
+    # Vocabulary alone is not evidence: with zero concrete detail, at most 2 terms count.
+    tech_counted = min(len(tech_hits), 6) if concrete else min(len(tech_hits), 2)
     specificity = (
         min(numbers, 3) * 1.0
-        + min(len(tech_hits), 6) * 0.7
+        + tech_counted * 0.7
         + min(identifiers, 3) * 1.0
         + min(reasoning, 4) * 1.0
         + min(ownership, 2) * 0.8
@@ -229,7 +248,7 @@ def assess_answer(
                 signals.append(f"claims project '{claimed}' not found on resume or GitHub")
                 return AnswerAssessment(quality="bluff", word_count=wc, specificity=round(specificity, 2),
                                         signals=signals, missing=list(dict.fromkeys(["code"] + missing)))
-    if anchors and not anchor_hits and identifiers == 0 and len(tech_hits) >= 4 and wc >= 25 and numbers == 0:
+    if anchors and not anchor_hits and identifiers == 0 and len(tech_hits) >= 4 and wc >= 20 and numbers == 0:
         signals.append("fluent vocabulary but no reference to the cited code")
         return AnswerAssessment(quality="bluff", word_count=wc, specificity=round(specificity, 2),
                                 signals=signals, missing=list(dict.fromkeys(["code"] + missing)))
