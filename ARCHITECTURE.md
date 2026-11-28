@@ -179,6 +179,27 @@ Strong > Average > Weak, Bluffer < Average and Nervous ≈ Strong, after three d
 iterations. It still scores Average as no_hire instead of borderline, and that failure is
 reported rather than tuned away. The LLM scorer has not been run on the personas yet.
 
+## First live test (2026-11-28): what broke and what changed
+
+The first real call (9 min, transcript in `docs/evidence/2026-11-28_first_test_call_transcript.json`)
+exercised the whole stack and failed in instructive ways:
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| No interviewer voice in the browser | The 3D avatar failed to load, but `avatar.head` already existed, so the audio was routed into a lip-sync node that was never created; the muted `<audio>` element stayed muted | `avatar.ready` is set only when the model is on screen; any failure falls back to plain audio; lip-sync is optional; the UI shows *which* stage failed |
+| Answers transcribed in Devanagari / Gujarati / kana | Gemini Live auto-detects language per utterance | `language="en-US"` + `input_audio_transcription.language_codes` (`INTERVIEW_LANGUAGE`) |
+| `<noise>`, `.`, `nicht` answered questions and used up follow-ups | every final transcript advanced the graph | `clean_transcript()` drops noise tags and anything without a real word |
+| Answers split into fragments | 0.5 s end-of-turn silence | `ENDPOINTING_MIN_DELAY_S` = 0.8 s (trade-off: +0.3 s latency) |
+| Recruiter-injected question never asked | a hidden participant is not in the agent's participant list, so its data packets arrive with `participant=None`, and the agent rejected them | accept `topic="recruiter"` from anyone who is not a candidate |
+| Candidate heard their own voice twice | the monitor tab on the same PC played the candidate's audio back into their mic | monitor audio starts muted |
+| Candidate turns tagged with the *next* question; latency values repeated / 18 s | turns were recorded when Gemini's transcript arrived (after the graph had moved on); a mid-answer pause started the latency clock | the driver records each answer against the question it answers; the clock resets when the candidate resumes, and each sample is used once |
+| Agent said lines nobody directed | `resume_false_interruption` triggers an un-instructed model reply | disabled |
+| Transcript panel showed one line per interim word | each interim update was a new stream | lines are keyed by LiveKit segment id |
+
+Measured in that call (before the fixes, so indicative only): turns after the first minute took
+1.7–3.7 s from candidate stop to agent start, **above the 1.2 s target**. The 17–18 s values in the
+first minute were the measurement bug above, not real latency.
+
 ## Known limitations
 
 - **No live end-to-end run of this version yet.** Everything except the call itself is covered

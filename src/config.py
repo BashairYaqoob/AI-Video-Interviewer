@@ -26,6 +26,10 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
 GEMINI_REALTIME_MODEL = os.getenv("GEMINI_REALTIME_MODEL", "")  # empty = plugin default
 GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Puck")
+INTERVIEW_LANGUAGE = os.getenv("INTERVIEW_LANGUAGE", "en-US")  # BCP-47; pins Gemini's speech recognition
+# Silence (s) before the candidate's turn is considered finished. Lower = faster replies but more
+# mid-sentence cut-offs; the first real call at 0.5 s split answers into fragments.
+ENDPOINTING_MIN_DELAY_S = float(os.getenv("ENDPOINTING_MIN_DELAY_S", "0.8"))
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 
 # --- Question plan -------------------------------------------------------

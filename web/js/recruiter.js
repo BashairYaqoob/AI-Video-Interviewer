@@ -169,6 +169,14 @@ function monitorPanel() {
   const transcript = el("div", { class: "log card", style: "max-height:260px" });
   const question = el("input", { type: "text", placeholder: "Ask the AI to put a question to the candidate next…" });
   const send = (msg) => monitorRoom?.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(msg)), { reliable: true, topic: "recruiter" });
+  const monitorAudio = []; let avatarOut = null;
+  const audioBtn = el("button", { class: "btn" }, "Unmute audio");
+  audioBtn.onclick = () => {
+    const unmute = audioBtn.textContent === "Unmute audio";
+    if (unmute && !confirm("Only unmute on a different computer from the candidate's, or they will hear an echo. Unmute?")) return;
+    monitorAudio.forEach((a) => { a.muted = !unmute; });
+    audioBtn.textContent = unmute ? "Mute audio" : "Unmute audio";
+  };
   const joinBtn = el("button", { class: "btn btn-primary" }, "Monitor silently");
   joinBtn.onclick = async () => {
     joinBtn.disabled = true;
@@ -181,10 +189,14 @@ function monitorPanel() {
       monitorRoom.on(RoomEvent.TrackSubscribed, async (track, _pub, participant) => {
         if (track.kind === Track.Kind.Video) candTile.prepend(track.attach());
         if (track.kind === Track.Kind.Audio) {
+          // Muted by default: monitoring from the same computer as the candidate plays their own voice
+          // back into their microphone (echo, and garbage transcripts). Unmute only on another device.
           const elx = track.attach();
-          const isAgent = participant.isAgent || participant.identity.startsWith("agent");
-          if (isAgent) { elx.muted = true; await ready; if (avatar.head) { await avatar.resume(); avatar.attachAgentAudio(track.mediaStreamTrack); } else elx.muted = false; }
+          elx.muted = true;
+          monitorAudio.push(elx);
           document.body.append(elx);
+          const isAgent = participant.isAgent || participant.identity.startsWith("agent");
+          if (isAgent) { await ready; if (avatar.ready) { avatarOut = avatar.attachAgentAudio(track.mediaStreamTrack); avatarOut.disconnect(); } }
         }
       });
       monitorRoom.on(RoomEvent.DataReceived, (payload, _p, _k, topic) => {
@@ -200,7 +212,8 @@ function monitorPanel() {
     } catch (err) { toast(err.message); joinBtn.disabled = false; }
   };
   return el("section", { class: "card panel" },
-    el("div", { class: "row" }, el("strong", {}, "Live call"), el("span", { class: "spacer" }), joinBtn),
+    el("div", { class: "row" }, el("strong", {}, "Live call"), el("span", { class: "spacer" }), audioBtn, joinBtn),
+    el("div", { class: "muted", style: "font-size:13px" }, "Audio starts muted. Testing on one computer? Keep it muted, or you'll hear (and transcribe) yourself twice."),
     el("div", { class: "monitor" }, candTile, aiTile), transcript,
     el("div", { class: "row" }, el("div", { style: "flex:1;min-width:220px" }, question),
       el("button", { class: "btn", onclick: () => { if (question.value.trim()) { send({ type: "inject", question: question.value.trim() }); toast("Queued: the AI asks it after the current topic (if it passes the guardrail)."); question.value = ""; } } }, "Inject question"),

@@ -38,6 +38,7 @@ class TurnTracker:
     pending_interrupt: bool = False  # last agent message was cut off by the candidate
     interruptions: list[int] = field(default_factory=list)  # ms since start
     latencies_ms: list[int] = field(default_factory=list)
+    _unclaimed_latency: int | None = None
 
     def ms(self, t: float | None = None) -> int:
         return int(((t or now_s()) - self.started_at) * 1000)
@@ -47,6 +48,7 @@ class TurnTracker:
         t = t or now_s()
         if new_state == "speaking":
             self.user_speaking = True
+            self.last_user_stop = None  # they paused and carried on: the turn has not ended yet
         elif self.user_speaking and new_state in ("listening", "away"):
             self.user_speaking = False
             self.last_user_stop = t
@@ -61,17 +63,25 @@ class TurnTracker:
             self.last_user_stop = None
             if 0 <= latency < 30_000:
                 self.latencies_ms.append(latency)
+                self._unclaimed_latency = latency
                 return latency
         return None
 
     def on_user_message_metrics(self, stopped_speaking_at: float | None) -> None:
-        if stopped_speaking_at:
-            self.last_user_stop = stopped_speaking_at
+        # Only refine a stop we are still waiting on: transcripts can arrive after the agent has
+        # already started replying, and a stale value would poison the NEXT measurement.
+        if stopped_speaking_at and self.last_user_stop is not None:
+            self.last_user_stop = min(self.last_user_stop, stopped_speaking_at)
 
     def on_agent_message(self, interrupted: bool, t: float | None = None) -> None:
         if interrupted:
             self.pending_interrupt = True
             self.interruptions.append(self.ms(t))
+
+    def take_latency(self) -> int | None:
+        """The latency measured for the agent turn being recorded now (each value is used once)."""
+        value, self._unclaimed_latency = self._unclaimed_latency, None
+        return value
 
     def take_interrupt_flag(self) -> bool:
         flag, self.pending_interrupt = self.pending_interrupt, False

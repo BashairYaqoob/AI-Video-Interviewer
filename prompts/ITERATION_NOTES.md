@@ -54,6 +54,16 @@ Devanagari script in that call (Gemini input transcription). The scorer
 reads those turns, so quotes from them are hard to verify. See
 ARCHITECTURE.md, limitations.
 
+**First real test of v2 (2026-11-28,** `docs/evidence/2026-11-28_first_test_call_transcript.json`**):**
+directed turns followed the graph (q1, q5, q11 asked as planned, follow-ups capped), but three
+agent lines were never directed: "Great. Let's begin. Could you describe your favorite project…",
+"Sorry, I interrupted. Please go ahead." and a duplicated follow-up. Diagnosis: not the prompt,
+the runtime. LiveKit's `resume_false_interruption` asks the model for a reply with no instruction
+after a noise-triggered interruption, and Gemini fills it in. Fix: disabled in `agent.py`. The rest
+of that call's problems were also not prompt issues (no audio in the browser, Devanagari/Gujarati
+transcription, echo from monitoring on the same PC, noise transcripts like `<noise>` treated as
+answers). They are listed in ARCHITECTURE.md, "First live test".
+
 ---
 
 ## resume_extraction: v1 -> v2

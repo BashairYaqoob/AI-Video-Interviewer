@@ -66,7 +66,8 @@ def load_interview(store: InterviewStore, interview_id: str) -> InterviewState:
     jd = store.load_model(interview_id, "jd.json", JobDescription)
     resume = store.load_model(interview_id, "resume.json", Resume)
     github = store.load_model(interview_id, "github.json", GitHubEvidence) or GitHubEvidence()
-    return InterviewState(interview_id=interview_id, candidate_name=resume.candidate_name, role=jd.title,
+    name = resume.candidate_name.title() if resume.candidate_name.isupper() else resume.candidate_name
+    return InterviewState(interview_id=interview_id, candidate_name=name, role=jd.title,
                           jd=jd, resume=resume, github=github, plan=plan.questions,
                           time_budget_s=config.TIME_BUDGET_S)
 
@@ -108,6 +109,10 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     realtime_kwargs = dict(
         voice=config.GEMINI_VOICE,
         temperature=0.6,
+        # Without a language, Gemini auto-detects per utterance and transcribed Pakistani-English
+        # speech in Devanagari/Gujarati script in the first real test call.
+        language=config.INTERVIEW_LANGUAGE,
+        input_audio_transcription=types.AudioTranscriptionConfig(language_codes=[config.INTERVIEW_LANGUAGE]),
         realtime_input_config=types.RealtimeInputConfig(
             automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
     )
@@ -119,9 +124,12 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         vad=silero.VAD.load(),
         turn_handling={
             "turn_detection": "vad",
-            "endpointing": {"min_delay": 0.5, "max_delay": 2.5},
+            "endpointing": {"min_delay": config.ENDPOINTING_MIN_DELAY_S, "max_delay": 3.0},
+            # resume_false_interruption makes LiveKit ask the model for a reply with NO directive after a
+            # cough/noise; in the first real call Gemini then improvised ("Sorry, I interrupted. Please go
+            # ahead."). Every utterance must come from the graph, so it is off.
             "interruption": {"enabled": True, "mode": "vad", "min_duration": 0.4,
-                             "resume_false_interruption": True, "false_interruption_timeout": 1.5},
+                             "resume_false_interruption": False},
             "preemptive_generation": {"enabled": False},
         },
         user_away_timeout=config.SILENCE_TIMEOUT_S,
@@ -174,19 +182,21 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             node = directive.node if directive else "intro"
             qid = directive.question_id if directive else ""
             if role == "user":
+                # Candidate turns are recorded by the driver, tagged with the question they answer.
                 tracker.on_user_message_metrics(metrics.get("stopped_speaking_at"))
-                recorder.add("candidate", text, tracker.ms(metrics.get("started_speaking_at")), node, qid)
             elif role == "assistant":
                 tracker.on_agent_message(item.interrupted)
-                latency = tracker.latencies_ms[-1] if tracker.latencies_ms else None
                 recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
-                             interrupted=item.interrupted, latency_ms=latency)
+                             interrupted=item.interrupted, latency_ms=tracker.take_latency())
 
         @ctx.room.on("data_received")
         def _on_data(packet: rtc.DataPacket):
-            sender = packet.participant.identity if packet.participant else ""
-            if packet.topic != "recruiter" or not sender.startswith("recruiter-"):
+            # A HIDDEN participant (the monitoring recruiter) is not in the room's participant list, so
+            # packet.participant is None for them. Accept topic "recruiter" from anyone who is not a candidate.
+            sender = packet.participant.identity if packet.participant else "(hidden recruiter)"
+            if packet.topic != "recruiter" or sender.startswith("candidate-"):
                 return
+            logger.info("recruiter message from %s: %s", sender, packet.data[:200])
             try:
                 msg = json.loads(packet.data.decode())
             except ValueError:
