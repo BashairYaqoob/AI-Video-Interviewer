@@ -44,6 +44,7 @@ export class InterviewerAvatar {
       body: config.body || "F",
       avatarMood: config.mood || "neutral",
       lipsyncLang: config.lipsyncLang || "en",
+      ...(config.baseline ? { baseline: config.baseline } : {}),
     }, (ev) => {
       if (onProgress && ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
     });

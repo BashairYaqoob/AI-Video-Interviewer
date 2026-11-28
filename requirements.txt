@@ -1,11 +1,12 @@
 # Runtime dependencies (top-level only; pip resolves the rest).
 # Python 3.11+ recommended (tested on 3.12 / 3.13).
 
-# LLM + realtime voice
+# LLM + voice pipeline (Deepgram STT/TTS, Gemini text, Silero VAD)
 google-genai>=1.30
 livekit-agents==1.6.10
 livekit-plugins-google==1.6.10
 livekit-plugins-silero==1.6.10
+livekit-plugins-deepgram==1.6.10
 livekit-api>=1.0
 
 # Orchestration

@@ -30,9 +30,13 @@ CHECKPOINT_DB = OUTPUT_DIR / "checkpoints.sqlite"
 
 GEMINI_API_KEY = _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
 GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-flash-latest")
-GEMINI_REALTIME_MODEL = _env("GEMINI_REALTIME_MODEL", "")  # empty = plugin default
-GEMINI_VOICE = _env("GEMINI_VOICE", "Puck")
-INTERVIEW_LANGUAGE = _env("INTERVIEW_LANGUAGE", "en-US")  # BCP-47; pins Gemini's speech recognition
+INTERVIEW_LANGUAGE = _env("INTERVIEW_LANGUAGE", "en-US")  # BCP-47 language for speech-to-text
+
+# Voice pipeline: Deepgram STT (nova-3) + Deepgram TTS (Aura-2). With DEEPGRAM_API_KEY set the agent calls
+# Deepgram directly (free signup credit); without it, the same models run through LiveKit Inference on the
+# LiveKit Cloud project's included credits (small on the free plan).
+DEEPGRAM_API_KEY = _env("DEEPGRAM_API_KEY")
+STT_MODEL = _env("STT_MODEL", "nova-3")
 # Silence (s) before the candidate's turn is considered finished. Lower = faster replies but more
 # mid-sentence cut-offs; the first real call at 0.5 s split answers into fragments.
 ENDPOINTING_MIN_DELAY_S = float(_env("ENDPOINTING_MIN_DELAY_S", "0.8"))
@@ -87,6 +91,9 @@ LIVEKIT_API_SECRET = _env("LIVEKIT_API_SECRET", "")
 AGENT_NAME = "ai-interviewer"
 AVATAR_URL = _env(
     "AVATAR_URL",
-    "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/avatars/brunette.glb",
+    # Realistic, business-dressed avatar (Avaturn, non-commercial use) from the TalkingHead repo.
+    "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/avatars/avaturn.glb",
 )
 AVATAR_BODY = _env("AVATAR_BODY", "F")
+# The voice must match the face: a female avatar with a male voice breaks the illusion immediately.
+TTS_VOICE = _env("TTS_VOICE", "aura-2-thalia-en" if AVATAR_BODY.upper() == "F" else "aura-2-orion-en")

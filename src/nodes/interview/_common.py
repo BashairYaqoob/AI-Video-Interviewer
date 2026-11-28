@@ -7,6 +7,21 @@ from src.guardrails.banned_questions import check_question
 from src.schemas import PlanQuestion, Turn
 from src.state import Directive, InterviewState
 
+# Spoken verbatim by TTS when the interview enters a phase.
+TRANSITION_LINES = {
+    "resume_probe": "Let's start with your projects.",
+    "jd_fit": "Thanks. Now a few things this role uses day to day.",
+    "github_deepdive": "Before this call I went through your public GitHub, so I have a few questions about your actual code.",
+    "scenario": "Let's finish with a short hypothetical.",
+}
+# Neutral acknowledgements (never praise: the agent must not signal how an answer was judged).
+ACKS = ["Got it.", "Okay, thanks.", "Thanks.", "Understood.", "Okay."]
+
+
+def ack(state: InterviewState) -> str:
+    return ACKS[len(state.turns) % len(ACKS)]  # deterministic, so a replayed checkpoint says the same thing
+
+
 PHASE_TRANSITIONS = {
     "resume_probe": "Move into the conversation naturally, starting with their resume.",
     "jd_fit": "Transition briefly: say you'd like to cover a few things the role needs day to day.",
@@ -21,7 +36,7 @@ def agent_turn(state: InterviewState, node: str, text: str, question_id: str = "
 
 def guarded_directive(state: InterviewState, directive: Directive) -> tuple[Directive | None, list[str]]:
     """Guardrail (a): nothing reaches the candidate without passing the banned-question check."""
-    for text in (directive.question_text, directive.instruction):
+    for text in (directive.question_text, directive.say, directive.instruction):
         verdict = check_question(text)
         if not verdict.allowed:
             return None, [f"banned_questions: blocked {directive.kind} at {directive.node}: {verdict.reason}"]
@@ -57,8 +72,9 @@ def ask_plan_question(state: InterviewState, phase: str) -> dict:
             + "Then ask this question in your own natural words, keeping every specific name "
               "(repo, file, function, commit) exactly as written. Ask only this one question."
         )
+        lead = TRANSITION_LINES.get(phase, "") if entering else ack(state)
         directive, blocked = guarded_directive(state, Directive(
-            node=phase, kind="question", question_text=question.text,
+            node=phase, kind="question", question_text=question.text, say=f"{lead} {question.text}".strip(),
             instruction=instruction, question_id=question.id))
         if directive is not None:
             counts = dict(state.phase_counts)

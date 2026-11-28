@@ -234,3 +234,25 @@ def test_dropped_call_resumes_at_last_node_from_sqlite(interview_state, tmp_path
             assert resumed.target_difficulty == "medium"
 
     asyncio.run(scenario())
+
+
+def test_every_spoken_line_is_exact_and_guardrail_checked(interview_state):
+    """Cascade voice: the agent speaks Directive.say verbatim, so every directive must carry it."""
+    from src.guardrails.banned_questions import check_question
+    d = Driver(interview_state, step_ms=25_000)
+    seen = set()
+    answers = ["Yes", SHALLOW, "Sorry, can you repeat that?", STRONG, "", STRONG, STRONG, SHALLOW, STRONG]
+    i = 0
+    while not d.done:
+        directive = d.state.directive
+        seen.add(directive.kind)
+        assert directive.say.strip(), f"{directive.kind} has no spoken text"
+        assert check_question(directive.say).allowed
+        if d.state.phase == "candidate_qs":
+            d.say("No, that's all.")
+        else:
+            text = answers[i % len(answers)]
+            d.say(text, kind="silence" if text == "" else "answer")
+            i += 1
+    seen.add(d.state.directive.kind)
+    assert d.state.directive.say and {"greet", "question", "follow_up", "recovery", "wrap_up"} <= seen

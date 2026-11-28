@@ -2,15 +2,21 @@
 
     python -m src.realtime.agent dev        # from the repo root, with .env filled in
 
-Pipeline: candidate mic -> LiveKit -> Silero VAD (turns + barge-in) ->
-Gemini Live native audio (speech in/out) -> LiveKit -> candidate's browser,
-where TalkingHead + HeadAudio animate the face from that same audio.
+Pipeline (cascade):
 
-Gemini never decides what to ask. Its automatic turn-taking is disabled;
-every reply is triggered by ``InterviewDriver`` with an instruction produced
-by the LangGraph interview graph (src/graph.py). ``on_user_turn_completed``
-hands the candidate's words to the graph and raises ``StopResponse`` so the
-model cannot free-run.
+  candidate mic -> LiveKit -> Silero VAD (turns + barge-in) -> Deepgram nova-3 STT
+      -> InterviewDriver -> LangGraph interview graph -> Directive.say
+      -> Deepgram Aura-2 TTS -> LiveKit -> browser (TalkingHead + HeadAudio lip-sync)
+
+The agent SPEAKS EXACTLY ``Directive.say``: text written by a graph node and checked by
+the banned-question guardrail before it is spoken. No model can improvise a question.
+The only LLM call during the call (Gemini text) answers the candidate's own questions
+about the role, grounded in the JD.
+
+Why not Gemini Live: in manual-turn mode LiveKit sends ``activity_end`` when the
+candidate stops, Gemini answers that by itself, and ``StopResponse`` cannot cancel it.
+The first two real test calls had two voices competing (graph directives plus Gemini's
+own improvised questions), 1-2 minute waits and 0 GitHub questions asked.
 """
 
 from __future__ import annotations
@@ -19,11 +25,10 @@ import asyncio
 import json
 import logging
 
-from google.genai import types
 from livekit import agents, rtc
-from livekit.agents import Agent, AgentServer, AgentSession
+from livekit.agents import Agent, AgentServer, AgentSession, inference
 from livekit.agents.llm import StopResponse
-from livekit.plugins import google, silero
+from livekit.plugins import deepgram, google, silero
 
 from src import config
 from src.agents.finalize_interview import score_interview
@@ -42,7 +47,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("firstround.agent")
 
 INTERVIEWER_PROMPT = "interviewer_system_v2"
-TRANSCRIPT_WAIT_S = 1.0  # max wait for Gemini's input transcription after VAD end-of-turn
 
 
 def interview_id_from(ctx: agents.JobContext) -> str:
@@ -72,26 +76,43 @@ def load_interview(store: InterviewStore, interview_id: str) -> InterviewState:
                           time_budget_s=config.TIME_BUDGET_S)
 
 
+def keyterms_for(state: InterviewState) -> list[str]:
+    """Names the STT would otherwise mishear ("MindHaven" -> "in 9", "Supabase" -> "super base")."""
+    terms = [state.candidate_name, *(p.name for p in state.resume.projects), *state.resume.skills,
+             *(r.name for r in state.github.repositories), "LangChain", "LangGraph", "RAG", "Supabase"]
+    clean = []
+    for term in terms:
+        term = term.replace("-", " ").replace("_", " ").strip()
+        if 2 < len(term) <= 40 and term.lower() not in {t.lower() for t in clean}:
+            clean.append(term)
+    return clean[:50]
+
+
+def build_stt(state: InterviewState):
+    language = config.INTERVIEW_LANGUAGE
+    if config.DEEPGRAM_API_KEY:
+        return deepgram.STT(model=config.STT_MODEL, language=language, api_key=config.DEEPGRAM_API_KEY,
+                            smart_format=True, keyterm=keyterms_for(state))
+    return inference.STT(model=f"deepgram/{config.STT_MODEL}", language=language.split("-")[0])
+
+
+def build_tts():
+    if config.DEEPGRAM_API_KEY:
+        return deepgram.TTS(model=config.TTS_VOICE, api_key=config.DEEPGRAM_API_KEY)
+    # LiveKit Inference voice names are the bare Aura-2 name ("thalia").
+    return inference.TTS(model="deepgram/aura-2", voice=config.TTS_VOICE.split("-")[2])
+
+
 class Interviewer(Agent):
     def __init__(self, instructions: str):
         super().__init__(instructions=instructions)
         self.driver: InterviewDriver | None = None
-        self.latest_final_transcript = ""
-        self.transcript_ready = asyncio.Event()
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         text = (new_message.text_content or "").strip()
-        if not text:  # Gemini's input transcription can land a beat after VAD end-of-turn
-            try:
-                await asyncio.wait_for(self.transcript_ready.wait(), TRANSCRIPT_WAIT_S)
-            except asyncio.TimeoutError:
-                pass
-            text = self.latest_final_transcript
-        self.transcript_ready.clear()
-        self.latest_final_transcript = ""
         if text and self.driver is not None:
             asyncio.create_task(self.driver.handle_candidate_turn(text))
-        raise StopResponse()  # the graph, not the model, decides the reply
+        raise StopResponse()  # the graph, not a model, decides what is said next
 
 
 server = AgentServer()
@@ -106,28 +127,16 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
     system = load_prompt(INTERVIEWER_PROMPT).format(
         role=initial.role, company=initial.jd.company or "the company", candidate_name=initial.candidate_name)
-    realtime_kwargs = dict(
-        voice=config.GEMINI_VOICE,
-        temperature=0.6,
-        # Without a language, Gemini auto-detects per utterance and transcribed Pakistani-English
-        # speech in Devanagari/Gujarati script in the first real test call.
-        language=config.INTERVIEW_LANGUAGE,
-        input_audio_transcription=types.AudioTranscriptionConfig(language_codes=[config.INTERVIEW_LANGUAGE]),
-        realtime_input_config=types.RealtimeInputConfig(
-            automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
-    )
-    if config.GEMINI_REALTIME_MODEL:
-        realtime_kwargs["model"] = config.GEMINI_REALTIME_MODEL
-
     session = AgentSession(
-        llm=google.realtime.RealtimeModel(**realtime_kwargs),
+        stt=build_stt(initial),
+        llm=google.LLM(model=config.GEMINI_TEXT_MODEL, api_key=config.GEMINI_API_KEY, temperature=0.3),
+        tts=build_tts(),
         vad=silero.VAD.load(),
         turn_handling={
             "turn_detection": "vad",
             "endpointing": {"min_delay": config.ENDPOINTING_MIN_DELAY_S, "max_delay": 3.0},
-            # resume_false_interruption makes LiveKit ask the model for a reply with NO directive after a
-            # cough/noise; in the first real call Gemini then improvised ("Sorry, I interrupted. Please go
-            # ahead."). Every utterance must come from the graph, so it is off.
+            # resume_false_interruption makes LiveKit ask the LLM for a reply with NO directive after a
+            # cough/noise (first real call: "Sorry, I interrupted. Please go ahead."). Off.
             "interruption": {"enabled": True, "mode": "vad", "min_duration": 0.4,
                              "resume_false_interruption": False},
             "preemptive_generation": {"enabled": False},
@@ -144,7 +153,11 @@ async def entrypoint(ctx: agents.JobContext) -> None:
         graph = build_interview_graph(saver)
 
         async def speak(instructions: str, directive) -> None:
-            session.generate_reply(instructions=instructions, allow_interruptions=directive.kind != "wrap_up")
+            interruptible = directive.kind != "wrap_up"
+            if directive.say:
+                session.say(directive.say, allow_interruptions=interruptible)  # exact, guardrail-checked words
+            else:  # answer_candidate: grounded in the JD by the instructions
+                session.generate_reply(instructions=instructions, allow_interruptions=interruptible)
 
         async def on_complete() -> None:
             store.update_meta(interview_id, status="completed", latency=tracker.latency_summary())
@@ -153,12 +166,6 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
         driver = InterviewDriver(graph, f"interview-{interview_id}", tracker, recorder, speak, cues.send, on_complete)
         interviewer.driver = driver
-
-        @session.on("user_input_transcribed")
-        def _on_transcribed(ev):
-            if ev.is_final and ev.transcript.strip():
-                interviewer.latest_final_transcript = (interviewer.latest_final_transcript + " " + ev.transcript).strip()
-                interviewer.transcript_ready.set()
 
         @session.on("user_state_changed")
         def _on_user_state(ev):

@@ -9,18 +9,21 @@ def recovery_node(state: InterviewState) -> dict:
     last_question = state.directive.question_text if state.directive else ""
     if quality == "repeat_request":
         text = last_question
+        say = f"Sure. {last_question}"
         instruction = ("They asked you to repeat. Say 'Sure' and repeat the question more slowly and a bit more "
                        f"simply, keeping its meaning and any names: \"{last_question}\"")
     elif quality == "off_topic":
         text = last_question
+        say = f"Let me bring us back to the question. {last_question}"
         instruction = ("Their answer drifted off topic. Briefly and kindly acknowledge it, then steer back to the "
                        f"question in simpler words: \"{last_question}\"")
     else:  # silence
         text = "Take your time. Would it help if I rephrase the question?"
+        say = f"Take your time, there's no rush. Here's the question again. {last_question}"
         instruction = ("The candidate has been silent for a while. Gently check in: say there's no rush, and offer "
                        f"to rephrase. Then rephrase this question more simply: \"{last_question}\"")
     directive, flags = guarded_directive(state, Directive(
-        node="recovery", kind="recovery", question_text=text, instruction=instruction,
+        node="recovery", kind="recovery", question_text=text, say=say, instruction=instruction,
         question_id=state.directive.question_id if state.directive else ""))
     update = {
         "recovery_count": state.recovery_count + 1,

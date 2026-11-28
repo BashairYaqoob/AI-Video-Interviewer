@@ -11,7 +11,7 @@ comparison. Each entry links the evidence: real model output kept in
 | `jd_extraction_v1.txt` | v1 | `src/agents/jd_parser.py` |
 | `resume_extraction_v2.txt` | v2 | `src/agents/resume_parser.py` |
 | `question_planner_v3.txt` | v3 | `src/agents/question_planner.py` |
-| `interviewer_system_v2.txt` | v2 | `src/realtime/agent.py` (Gemini Live system prompt) |
+| `interviewer_system_v2.txt` | v2 | `src/realtime/agent.py`: system prompt of the Gemini text model that answers the candidate's questions (all other turns are spoken verbatim from the graph) |
 | `scorer_v1.txt` | v1 | `src/agents/scorer.py` (LLMScorer) |
 | `retired/answer_analysis_v1.txt` | retired | replaced by the deterministic answer assessor |
 
@@ -63,6 +63,13 @@ after a noise-triggered interruption, and Gemini fills it in. Fix: disabled in `
 of that call's problems were also not prompt issues (no audio in the browser, Devanagari/Gujarati
 transcription, echo from monitoring on the same PC, noise transcripts like `<noise>` treated as
 answers). They are listed in ARCHITECTURE.md, "First live test".
+
+**Second test call: the prompt could not be the fix.** Even with v2 and
+`resume_false_interruption` off, Gemini Live produced questions of its own ("Which repository
+are you most proud of?"), because Gemini answers LiveKit's `activity_end` by itself. A
+better prompt cannot stop a reply the runtime triggers. The fix was architectural: directed
+turns are now spoken verbatim by TTS, and this prompt only governs answers to the candidate's
+questions. See ARCHITECTURE.md, "Why not Gemini Live".
 
 ---
 

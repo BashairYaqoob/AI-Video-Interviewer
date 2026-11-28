@@ -6,10 +6,12 @@ from src.state import Directive, InterviewState
 
 def intro_node(state: InterviewState) -> dict:
     first_name = state.candidate_name.split()[0] if state.candidate_name else "there"
-    text = (f"Hi {first_name}, thanks for joining. I'm an AI interviewer for the {state.role} role. "
+    text = (f"Hi {first_name}, thanks for joining. I'm Alex, an AI interviewer, and I'll be running your first-round "
+            f"interview for the {state.role} role. We'll spend about ten minutes on your projects, a few role "
+            "fundamentals, some of your GitHub code, and your questions for us. You can interrupt me any time. "
             "This call is recorded for the hiring team. Is that okay, and are you ready to start?")
     directive = Directive(
-        node="intro", kind="greet", question_text=text,
+        node="intro", kind="greet", question_text=text, say=text,
         instruction=(
             f"Greet {first_name} warmly by name. Clearly say you are an AI interviewer, not a human, "
             f"conducting a first-round interview for the {state.role} role. Say the call is being recorded "
