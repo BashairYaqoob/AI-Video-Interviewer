@@ -175,10 +175,10 @@ def assess_answer(
     is_follow_up: bool = False,
 ) -> AnswerAssessment:
     raw = (text or "").strip()
-    if event_kind == "silence" or not raw:
-        return AnswerAssessment(quality="silence", signals=["no speech before the silence timeout"])
     if event_kind == "end" or END_REQUEST.search(raw):
         return AnswerAssessment(quality="end_request", signals=["candidate or recruiter asked to end"])
+    if event_kind == "silence" or not raw:
+        return AnswerAssessment(quality="silence", signals=["no speech before the silence timeout"])
 
     cleaned = clean(raw)
     low = cleaned.lower()

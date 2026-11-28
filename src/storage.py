@@ -33,6 +33,7 @@ STATUSES = (
     "in_progress",
     "completed",
     "scored",
+    "failed",
 )
 
 

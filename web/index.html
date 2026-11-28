@@ -1,145 +1,98 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<title>AI Video Interviewer — Test Client</title>
-<script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-<style>
-  body { font-family: sans-serif; max-width: 600px; margin: 60px auto; text-align: center; }
-  #status { margin: 20px 0; padding: 12px; border-radius: 8px; background: #f0f0f0; font-weight: bold; }
-  button { padding: 12px 24px; font-size: 16px; margin: 6px; cursor: pointer; }
-  #enableAudioBtn { display: none; background: #ffcc00; }
-  .log { text-align: left; font-family: monospace; font-size: 12px; background: #111; color: #0f0;
-         padding: 10px; height: 150px; overflow-y: auto; margin-top: 20px; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FirstRound Interview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/npm/@met4citizen/talkinghead@1.8.2/modules/talkinghead.mjs",
+      "headaudio": "https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/headaudio.min.mjs",
+      "livekit-client": "https://cdn.jsdelivr.net/npm/livekit-client@2.15.8/dist/livekit-client.esm.mjs"
+    }
+  }
+  </script>
 </head>
 <body>
-  <h1>AI Video Interviewer</h1>
-  <p>Milestone 2 test client — browser ↔ LiveKit ↔ Gemini</p>
+<div class="call-shell">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>FirstRound</div>
+    <div class="row">
+      <span id="timer" class="chip mono hidden">00:00</span>
+      <span id="agentState" class="chip hidden"><span class="dot"></span><span>Connecting</span></span>
+    </div>
+  </header>
 
-  <div id="status">Not connected</div>
+  <!-- 1. lobby: device check + consent -->
+  <main id="lobby" class="lobby">
+    <section class="card lobby-card">
+      <div class="lobby-preview"><video id="preview" autoplay muted playsinline></video></div>
+      <div class="lobby-body">
+        <div>
+          <p class="muted" id="roleLine" style="margin:0 0 4px">First-round interview</p>
+          <h1 id="hello">Welcome</h1>
+        </div>
+        <p class="muted" style="margin:0">You'll talk with an <strong>AI interviewer</strong> for about ten minutes:
+          your projects, a few role fundamentals, some questions about your GitHub code, and time for your questions.</p>
+        <ol class="steps">
+          <li>Use headphones if you can, so the AI doesn't hear itself.</li>
+          <li>You can interrupt at any time. It will stop and listen.</li>
+          <li>Say "can you repeat that?" whenever you need to.</li>
+        </ol>
+        <label class="field">Microphone level <div class="meter" aria-hidden="true"><i id="micLevel"></i></div></label>
+        <label class="check"><input type="checkbox" id="consent" />
+          <span>I agree that this interview is recorded and transcribed, and that the recording and an AI-generated
+            assessment are shared with the hiring team for review.</span></label>
+        <button id="joinBtn" class="btn btn-primary" disabled>Join interview</button>
+        <p id="lobbyMsg" class="muted" style="margin:0;font-size:13px"></p>
+      </div>
+    </section>
+  </main>
 
-  <button id="startBtn">Start Interview</button>
-  <button id="stopBtn" disabled>Stop Interview</button>
-  <button id="enableAudioBtn">Click to enable audio</button>
+  <!-- 2. call -->
+  <main id="room" class="room hidden">
+    <section class="stage" aria-label="AI interviewer">
+      <div id="avatar"></div>
+      <div id="avatarLoading" class="loading">Loading interviewer…</div>
+      <div class="stage-top">
+        <span class="chip live"><span class="dot"></span>AI interviewer</span>
+        <span id="recChip" class="chip no_hire hidden"><span class="dot"></span>REC</span>
+      </div>
+      <div id="caption" class="caption hidden" aria-live="polite"></div>
+      <div class="self-view"><video id="selfView" autoplay muted playsinline></video></div>
+      <div class="controls">
+        <button id="micBtn" class="btn btn-icon" title="Mute microphone" aria-label="Mute microphone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button id="camBtn" class="btn btn-icon" title="Turn camera off" aria-label="Turn camera off">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
+        <button id="recBtn" class="btn btn-icon" title="Record this call locally" aria-label="Record this call locally">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></button>
+        <button id="leaveBtn" class="btn btn-danger">Leave</button>
+      </div>
+    </section>
+    <aside class="side">
+      <div class="card"><div class="muted" style="font-size:13px">Live transcript</div></div>
+      <div id="log" class="card log"></div>
+    </aside>
+  </main>
 
-  <div class="log" id="log"></div>
-
-  <script>
-    const statusEl = document.getElementById("status");
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const enableAudioBtn = document.getElementById("enableAudioBtn");
-    const logEl = document.getElementById("log");
-
-    let room = null;
-    let pendingAudioEl = null;
-
-    function log(msg) {
-      const time = new Date().toLocaleTimeString();
-      logEl.innerHTML += `[${time}] ${msg}<br>`;
-      logEl.scrollTop = logEl.scrollHeight;
-    }
-
-    function setStatus(text) {
-      statusEl.textContent = text;
-    }
-
-    async function startInterview() {
-      startBtn.disabled = true;
-      setStatus("Requesting token...");
-      log("Requesting LiveKit token from local server...");
-
-      let data;
-      try {
-        const res = await fetch('http://127.0.0.1:8000/token');
-        data = await res.json();
-        if (data.error) throw new Error(data.error);
-      } catch (err) {
-        setStatus("Failed to get token");
-        log("ERROR getting token: " + err.message);
-        startBtn.disabled = false;
-        return;
-      }
-
-      log(`Got token for room "${data.room}" as "${data.identity}"`);
-      setStatus("Connecting to LiveKit room...");
-
-      room = new LivekitClient.Room();
-
-      room.on(LivekitClient.RoomEvent.ConnectionStateChanged, (state) => {
-        log("Connection state: " + state);
-        setStatus("Connection: " + state);
-      });
-
-      room.on(LivekitClient.RoomEvent.ParticipantConnected, (participant) => {
-        log("Participant joined: " + participant.identity);
-      });
-
-      room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, publication, participant) => {
-        log(`Subscribed to ${track.kind} track from ${participant.identity}`);
-        if (track.kind === "audio") {
-          const audioEl = track.attach();
-          audioEl.autoplay = true;
-          document.body.appendChild(audioEl);
-
-          audioEl.play().catch(() => {
-            log("Autoplay blocked by browser — click 'Click to enable audio'");
-            pendingAudioEl = audioEl;
-            enableAudioBtn.style.display = "inline-block";
-          });
-        } 
-        else if (track.kind === "video") {
-          const videoEl = track.attach();
-          videoEl.style.width = "100%";
-          videoEl.style.borderRadius = "8px";
-          document.body.insertBefore(videoEl, document.getElementById("status"));
-        }
-      });
-
-      room.on(LivekitClient.RoomEvent.Disconnected, () => {
-        setStatus("Disconnected");
-        log("Room disconnected.");
-        startBtn.disabled = false;
-        stopBtn.disabled = true;
-      });
-
-      try {
-        await room.connect(data.url, data.token);
-        log("Connected to room: " + data.room);
-        setStatus("Connected — enabling microphone...");
-
-        await room.localParticipant.setMicrophoneEnabled(true);
-        log("Microphone published.");
-        setStatus("Connected — waiting for AI interviewer to join...");
-
-        stopBtn.disabled = false;
-      } catch (err) {
-        setStatus("Connection failed");
-        log("ERROR connecting: " + err.message);
-        startBtn.disabled = false;
-      }
-    }
-
-    async function stopInterview() {
-      if (room) {
-        await room.disconnect();
-        room = null;
-      }
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
-      setStatus("Not connected");
-    }
-
-    enableAudioBtn.addEventListener("click", () => {
-      if (pendingAudioEl) {
-        pendingAudioEl.play();
-        enableAudioBtn.style.display = "none";
-      }
-    });
-
-    startBtn.addEventListener("click", startInterview);
-    stopBtn.addEventListener("click", stopInterview);
-  </script>
+  <!-- 3. done -->
+  <main id="done" class="end-screen hidden">
+    <div class="card">
+      <h2 style="margin:0">Thank you!</h2>
+      <p class="muted" style="margin:0">The interview is over. The hiring team will review it and get back to you with next steps.</p>
+      <a id="downloadRec" class="btn hidden" download="firstround-interview.webm">Download your recording</a>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
+<script type="module" src="/static/js/call.js"></script>
 </body>
 </html>

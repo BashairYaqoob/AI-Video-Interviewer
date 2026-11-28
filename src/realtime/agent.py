@@ -1,471 +1,226 @@
+"""LiveKit agent worker: the AI interviewer that joins the call.
+
+    python -m src.realtime.agent dev        # from the repo root, with .env filled in
+
+Pipeline: candidate mic -> LiveKit -> Silero VAD (turns + barge-in) ->
+Gemini Live native audio (speech in/out) -> LiveKit -> candidate's browser,
+where TalkingHead + HeadAudio animate the face from that same audio.
+
+Gemini never decides what to ask. Its automatic turn-taking is disabled;
+every reply is triggered by ``InterviewDriver`` with an instruction produced
+by the LangGraph interview graph (src/graph.py). ``on_user_turn_completed``
+hands the candidate's words to the graph and raises ``StopResponse`` so the
+model cannot free-run.
 """
-agent.py
 
-LiveKit Agent — AI Video Interviewer.
-
-Wires the LangGraph interview flow (question planning, adaptive
-follow-up, evidence collection) into the live Gemini realtime voice
-pipeline. Manual turn control means every agent utterance is explicitly
-driven by the graph's decision — Gemini never auto-replies off static
-instructions.
-
-Adds: SQLite persistence, durable thread IDs, HITL controls (in-process
-+ external via hitl_api.py), reconnect/resume, and a pre-interview plan
-approval gate.
-
-Requires output/jd.json, resume.json, github.json, gap_analysis.json,
-interview_plan.json, and an approved interview_plan_approval.json —
-run scripts/run_prep_pipeline.py then scripts/approve_plan.py first.
-
-Run with: python -m src.realtime.agent dev  (from the repo root)
-"""
+from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from pathlib import Path
 
-from dotenv import load_dotenv
-from livekit import agents
-from livekit.agents import Agent, AgentServer, AgentSession, TurnHandlingOptions
-from livekit.plugins import google
 from google.genai import types
-import os
-from livekit.plugins import simli
+from livekit import agents, rtc
+from livekit.agents import Agent, AgentServer, AgentSession
+from livekit.agents.llm import StopResponse
+from livekit.plugins import google, silero
 
-from langgraph.types import Command
-
-from src.ingestion.schemas import JobDescription, Resume, GitHubEvidence, GapAnalysis
-from src.interview.schemas import (
-    InterviewPlan,
-    QuestionRecord,
-    AnswerRecord,
-    HITLStatus,
-    HITL_SKIP_SENTINEL_KEY,
-)
-from src.interview.state import InterviewState
-from src.interview.graph import build_interview_graph
-from src.interview.answer_analysis import analyze_answer, AnswerAnalysisUnavailable
-from src.interview.checkpointer import open_sqlite_checkpointer
-from src.interview.hitl import HITLController
-from src.interview.plan_approval import get_approved_questions
+from src import config
+from src.agents.finalize_interview import score_interview
+from src.checkpointing import async_sqlite_saver
+from src.graph import build_interview_graph
+from src.llm import load_prompt
+from src.realtime.avatar import AvatarCues
+from src.realtime.barge_in import TurnTracker
+from src.realtime.driver import InterviewDriver
+from src.realtime.transcript_recorder import TranscriptRecorder
+from src.schemas import GitHubEvidence, JobDescription, QuestionPlan, Resume
+from src.state import InterviewState
+from src.storage import InterviewStore
 
 logging.basicConfig(level=logging.INFO)
-logging.getLogger("livekit.plugins.simli").setLevel(logging.DEBUG)
+logger = logging.getLogger("firstround.agent")
 
-load_dotenv()
-
-logger = logging.getLogger(__name__)
-
-OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
-
-POLL_INTERVAL_SECONDS = 3.0
-
-def _load_prep_artifacts():
-    """Loads the output of the offline prep pipeline, and the recruiter's
-    approved (possibly edited) question list. Raises if the plan hasn't
-    been approved yet — see scripts/approve_plan.py."""
-    def _load(name, model):
-        path = OUTPUT_DIR / name
-        if not path.exists():
-            raise FileNotFoundError(
-                f"{path} not found. Run scripts/run_prep_pipeline.py first."
-            )
-        return model.model_validate_json(path.read_text(encoding="utf-8"))
-
-    jd = _load("jd.json", JobDescription)
-    resume = _load("resume.json", Resume)
-    github_evidence = _load("github.json", GitHubEvidence)
-    gap_analysis = _load("gap_analysis.json", GapAnalysis)
-    interview_plan = _load("interview_plan.json", InterviewPlan)
-    approved_questions = get_approved_questions(interview_plan)
-    return jd, resume, github_evidence, gap_analysis, interview_plan, approved_questions
+INTERVIEWER_PROMPT = "interviewer_system_v2"
+TRANSCRIPT_WAIT_S = 1.0  # max wait for Gemini's input transcription after VAD end-of-turn
 
 
-def _derive_thread_id(ctx: agents.JobContext, jd: JobDescription, resume: Resume) -> str:
-    """Stable thread_id so a dropped/reconnected call resumes the SAME
-    interview. Preference order: job metadata (most reliable) -> LiveKit
-    room name (stable across a rejoin) -> candidate+role hash (last
-    resort; can collide across same-day interviews — pass real job
-    metadata in production instead)."""
-    metadata = (getattr(ctx.job, "metadata", "") or "").strip()
-    if metadata:
-        return f"interview-{metadata}"
+def interview_id_from(ctx: agents.JobContext) -> str:
+    try:
+        meta = json.loads(ctx.job.metadata or "{}")
+    except ValueError:
+        meta = {}
+    if meta.get("interview_id"):
+        return meta["interview_id"]
+    # room names are "fr-<interview_id>--<suffix>" (see transport.py)
+    name = ctx.room.name or ""
+    if name.startswith("fr-") and "--" in name:
+        return name[3:].split("--")[0]
+    raise RuntimeError(f"cannot tell which interview room {name!r} belongs to")
 
-    room_name = getattr(ctx.room, "name", "") or ""
-    if room_name:
-        return f"interview-room-{room_name}"
 
-    fallback_key = f"{resume.candidate_name}:{jd.title}"
-    return f"interview-fallback-{abs(hash(fallback_key))}"
+def load_interview(store: InterviewStore, interview_id: str) -> InterviewState:
+    plan = store.load_model(interview_id, "question_plan.json", QuestionPlan)
+    if plan is None or not plan.approved_by_human:
+        raise PermissionError(f"interview {interview_id}: question plan is not approved by a recruiter")
+    jd = store.load_model(interview_id, "jd.json", JobDescription)
+    resume = store.load_model(interview_id, "resume.json", Resume)
+    github = store.load_model(interview_id, "github.json", GitHubEvidence) or GitHubEvidence()
+    return InterviewState(interview_id=interview_id, candidate_name=resume.candidate_name, role=jd.title,
+                          jd=jd, resume=resume, github=github, plan=plan.questions,
+                          time_budget_s=config.TIME_BUDGET_S)
 
 
 class Interviewer(Agent):
-    def __init__(self, candidate_name: str) -> None:
-        super().__init__(
-            instructions=(
-                f"You are an AI job interviewer speaking with {candidate_name}. "
-                "You will be given the exact question to ask at each turn — ask "
-                "it naturally in your own words, without changing its meaning "
-                "and without asking anything else. Sound conversational, like a "
-                "real interviewer, not robotic."
-            )
-        )
+    def __init__(self, instructions: str):
+        super().__init__(instructions=instructions)
+        self.driver: InterviewDriver | None = None
+        self.latest_final_transcript = ""
+        self.transcript_ready = asyncio.Event()
+
+    async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
+        text = (new_message.text_content or "").strip()
+        if not text:  # Gemini's input transcription can land a beat after VAD end-of-turn
+            try:
+                await asyncio.wait_for(self.transcript_ready.wait(), TRANSCRIPT_WAIT_S)
+            except asyncio.TimeoutError:
+                pass
+            text = self.latest_final_transcript
+        self.transcript_ready.clear()
+        self.latest_final_transcript = ""
+        if text and self.driver is not None:
+            asyncio.create_task(self.driver.handle_candidate_turn(text))
+        raise StopResponse()  # the graph, not the model, decides the reply
 
 
 server = AgentServer()
 
 
-@server.rtc_session(agent_name="ai-interviewer")
-async def ai_interviewer(ctx: agents.JobContext):
-    jd, resume, github_evidence, gap_analysis, interview_plan, approved_questions = _load_prep_artifacts()
+@server.rtc_session(agent_name=config.AGENT_NAME)
+async def entrypoint(ctx: agents.JobContext) -> None:
+    store = InterviewStore()
+    interview_id = interview_id_from(ctx)
+    initial = load_interview(store, interview_id)
+    logger.info("interview %s: %s for %s", interview_id, initial.candidate_name, initial.role)
 
-    initial_state = InterviewState(
-        candidate_name=resume.candidate_name,
-        target_role=jd.title,
-        jd=jd,
-        resume=resume,
-        github_evidence=github_evidence,
-        gap_analysis=gap_analysis,
-        interview_plan=approved_questions,
+    system = load_prompt(INTERVIEWER_PROMPT).format(
+        role=initial.role, company=initial.jd.company or "the company", candidate_name=initial.candidate_name)
+    realtime_kwargs = dict(
+        voice=config.GEMINI_VOICE,
+        temperature=0.6,
+        realtime_input_config=types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
     )
+    if config.GEMINI_REALTIME_MODEL:
+        realtime_kwargs["model"] = config.GEMINI_REALTIME_MODEL
 
-    thread_id = _derive_thread_id(ctx, jd, resume)
-    config = {"configurable": {"thread_id": thread_id}}
-    logger.info("interview thread_id=%s", thread_id)
+    session = AgentSession(
+        llm=google.realtime.RealtimeModel(**realtime_kwargs),
+        vad=silero.VAD.load(),
+        turn_handling={
+            "turn_detection": "vad",
+            "endpointing": {"min_delay": 0.5, "max_delay": 2.5},
+            "interruption": {"enabled": True, "mode": "vad", "min_duration": 0.4,
+                             "resume_false_interruption": True, "false_interruption_timeout": 1.5},
+            "preemptive_generation": {"enabled": False},
+        },
+        user_away_timeout=config.SILENCE_TIMEOUT_S,
+    )
+    interviewer = Interviewer(system)
+    tracker = TurnTracker()
+    recorder = TranscriptRecorder(store, interview_id, initial.candidate_name, initial.role)
+    cues = AvatarCues(ctx.room)
+    done = asyncio.Event()
 
-    # Mutated in place only (never reassigned) so every closure below
-    # always observes the current value.
-    awaiting_answer = {"value": False}
-    processing_answer = {"value": False}
+    async with async_sqlite_saver() as saver:
+        graph = build_interview_graph(saver)
 
-    # In-process mirror of HITL pause state for the synchronous
-    # user_input_transcribed handler. Can go briefly stale if hitl_status
-    # changes via hitl_api.py — the poll loop below reconciles it.
-    hitl_mirror = {"paused": False}
+        async def speak(instructions: str, directive) -> None:
+            session.generate_reply(instructions=instructions, allow_interruptions=directive.kind != "wrap_up")
 
-    # How many hitl_actions_log entries this process has already reacted
-    # to, so the poll loop only acts on genuinely new ones (its own or
-    # an external process's). Guarded by mirror_lock.
-    processed_actions_count = {"value": 0}
-    mirror_lock = asyncio.Lock()
+        async def on_complete() -> None:
+            store.update_meta(interview_id, status="completed", latency=tracker.latency_summary())
+            await asyncio.sleep(8)  # let the goodbye play out
+            done.set()
 
-    # Serializes every writer to this interview's state: graph
-    # advancement, background evidence analysis, and HITL actions.
-    # Coarse-grained on purpose — see ARCHITECTURE.md.
-    state_lock = asyncio.Lock()
-
-    async with open_sqlite_checkpointer() as checkpointer:
-        graph = build_interview_graph(realtime_mode=True, checkpointer=checkpointer)
-        hitl = HITLController(graph, config, state_lock)
-
-        def _as_question_record(value) -> QuestionRecord:
-            return value if isinstance(value, QuestionRecord) else QuestionRecord(**value)
-
-        def _as_answer_record(value) -> AnswerRecord:
-            return value if isinstance(value, AnswerRecord) else AnswerRecord(**value)
-
-        def _field(record, name):
-            return record[name] if isinstance(record, dict) else getattr(record, name)
-
-        async def _analyze_answer_background(question: QuestionRecord, answer: AnswerRecord) -> None:
-            """Runs Gemini answer analysis off the realtime critical path.
-            Never blocks or crashes the live interview — failures are
-            logged and swallowed; worst case that turn is missing from
-            the final evidence report."""
-            try:
-                evidence = await asyncio.to_thread(
-                    analyze_answer, question, answer, jd, resume, github_evidence
-                )
-            except AnswerAnalysisUnavailable as exc:
-                logger.warning("answer analysis unavailable for %s: %s", question.question_id, exc)
-                return
-            except Exception:
-                logger.exception("unexpected error analyzing answer for %s", question.question_id)
-                return
-
-            evidence.question_id = question.question_id
-            try:
-                async with state_lock:
-                    current_state = await graph.aget_state(config)
-                    current = current_state.values.get("evidence_collected", [])
-                    await graph.aupdate_state(config, {"evidence_collected": current + [evidence]})
-            except Exception:
-                logger.exception("failed to persist evidence for %s", question.question_id)
-
-        session = AgentSession(
-            llm=google.realtime.RealtimeModel(
-                voice="Puck",
-                temperature=0.7,
-                realtime_input_config=types.RealtimeInputConfig(
-                    automatic_activity_detection=types.AutomaticActivityDetection(
-                        disabled=True,
-                    ),
-                ),
-            ),
-            turn_handling=TurnHandlingOptions(
-                turn_detection="vad",
-                preemptive_generation={
-                    "preemptive_llm": False,
-                    "preemptive_tts": False,
-                },
-                endpointing={
-                    "mode": "fixed",
-                    "min_delay": 0.8,
-                    "max_delay": 2.0,
-                },
-            ),
-        )
-
-        def _current_question_text(values: dict) -> str:
-            last_question = values["questions_asked"][-1]
-            return last_question["text"] if isinstance(last_question, dict) else last_question.text
-
-        # Keeps the checkpointer's `async with` block (and its SQLite
-        # connection) open for the interview's real lifetime — the
-        # interview is actually driven by the event handler below, not
-        # by this function's own control flow after this point.
-        interview_done = asyncio.Event()
-
-        async def _finish_interview():
-            await session.generate_reply(
-                instructions=(
-                    "Thank the candidate for their time, let them know "
-                    "the interview is complete, and say goodbye warmly."
-                )
-            )
-            awaiting_answer["value"] = False
-            interview_done.set()
-
-        # Safety net: candidate just leaves without a natural finish.
-        @ctx.room.on("participant_disconnected")
-        def _on_participant_disconnected(*args, **kwargs):
-            interview_done.set()
-
-        async def _speak_question(values: dict, *, first_question: bool, reconnect: bool):
-            question_text = _current_question_text(values)
-
-            if reconnect:
-                instructions = (
-                    f"Welcome {resume.candidate_name} back — the call briefly "
-                    f"dropped and has now reconnected. Let them know that's "
-                    f"completely fine, and ask them again, in your own "
-                    f"natural words: {question_text}"
-                )
-            elif first_question:
-                instructions = (
-                    f"Greet {resume.candidate_name} by name, briefly disclose "
-                    f"that you are an AI interviewer, and explain you'll be "
-                    f"asking about their background and experience for the "
-                    f"{jd.title} role. Then ask them exactly this question "
-                    f"in your own natural words: {question_text}"
-                )
-            else:
-                instructions = (
-                    f"Ask the candidate exactly this question, "
-                    f"in your own natural words: {question_text}"
-                )
-
-            logger.info("QUESTION SENT: %s", question_text)
-            await session.generate_reply(instructions=instructions)
-            awaiting_answer["value"] = True
-
-        async def _advance_and_ask(resume_value):
-            """Steps the graph forward one turn, then speaks the next
-            question or wraps up. All reads/writes happen under
-            state_lock as a single unit."""
-            async with state_lock:
-                if resume_value is None:
-                    await graph.ainvoke(initial_state.model_dump(), config=config)
-                else:
-                    pre_values = (await graph.aget_state(config)).values
-                    answered_question = _as_question_record(pre_values["questions_asked"][-1])
-
-                    await graph.ainvoke(Command(resume=resume_value), config=config)
-
-                    post_values = (await graph.aget_state(config)).values
-                    answered_answer = _as_answer_record(post_values["candidate_answers"][-1])
-
-                    if not answered_answer.skipped:
-                        # Background only — never awaited, never started
-                        # while holding state_lock (it acquires it itself).
-                        asyncio.create_task(
-                            _analyze_answer_background(answered_question, answered_answer)
-                        )
-
-                values = (await graph.aget_state(config)).values
-
-            if values.get("is_complete") or values.get("hitl_status") == HITLStatus.TERMINATED:
-                await _finish_interview()
-                return
-
-            await _speak_question(values, first_question=(resume_value is None), reconnect=False)
-
-        # --- In-process HITL hooks -----------------------------------
-        # Integration points for any control channel (external API,
-        # future MCP tool, etc.) that runs inside this process.
-
-        async def handle_pause(actor: str = "recruiter", note: str = "") -> None:
-            await hitl.pause(actor=actor, note=note)
-            hitl_mirror["paused"] = True
-            awaiting_answer["value"] = False
-            async with mirror_lock:
-                processed_actions_count["value"] += 1
-
-        async def handle_resume(actor: str = "recruiter", note: str = "") -> None:
-            await hitl.resume(actor=actor, note=note)
-            hitl_mirror["paused"] = False
-            async with mirror_lock:
-                processed_actions_count["value"] += 1
-
-        async def handle_skip(actor: str = "recruiter", note: str = "") -> None:
-            sentinel = await hitl.skip_current_question(actor=actor, note=note)
-            async with mirror_lock:
-                processed_actions_count["value"] += 1
-            await _advance_and_ask(resume_value=sentinel)
-
-        async def handle_override_question(
-            question: QuestionRecord, actor: str = "recruiter", note: str = ""
-        ) -> None:
-            await hitl.override_next_question(question, actor=actor, note=note)
-            async with mirror_lock:
-                processed_actions_count["value"] += 1
-
-        async def handle_terminate(actor: str = "recruiter", note: str = "") -> None:
-            await hitl.terminate(actor=actor, note=note)
-            async with mirror_lock:
-                processed_actions_count["value"] += 1
-            await _finish_interview()
-
-        # --- External HITL polling ------------------------------------
-        # hitl_api.py runs as a SEPARATE process and only ever writes
-        # durable state — it can't push into this running agent. This
-        # loop notices actions it didn't originate itself (e.g. from
-        # hitl_api.py) and reacts, so an external terminate/pause/skip
-        # is still caught promptly even while silently awaiting a turn.
-        # Skip is guarded against racing a real candidate answer.
-
-        async def _external_hitl_poll_loop():
-            while not interview_done.is_set():
-                try:
-                    await asyncio.wait_for(interview_done.wait(), timeout=POLL_INTERVAL_SECONDS)
-                    break
-                except asyncio.TimeoutError:
-                    pass
-
-                async with state_lock:
-                    values = (await graph.aget_state(config)).values
-                    log = values.get("hitl_actions_log", [])
-
-                async with mirror_lock:
-                    already_processed = processed_actions_count["value"]
-                new_entries = log[already_processed:]
-
-                for entry in new_entries:
-                    action = _field(entry, "action")
-
-                    if action == "terminate":
-                        if not interview_done.is_set():
-                            logger.info("external HITL terminate detected, ending interview")
-                            await _finish_interview()
-
-                    elif action == "pause":
-                        hitl_mirror["paused"] = True
-                        awaiting_answer["value"] = False
-
-                    elif action == "resume":
-                        hitl_mirror["paused"] = False
-
-                    elif action == "skip":
-                        if awaiting_answer["value"] and not processing_answer["value"]:
-                            logger.info("external HITL skip detected, advancing")
-                            awaiting_answer["value"] = False
-                            processing_answer["value"] = True
-                            try:
-                                await _advance_and_ask(resume_value={HITL_SKIP_SENTINEL_KEY: True})
-                            finally:
-                                processing_answer["value"] = False
-                        else:
-                            logger.info("external HITL skip detected but no turn in flight; ignoring")
-
-                    # override_question needs no proactive action — read
-                    # naturally the next time ask_question_node runs.
-
-                async with mirror_lock:
-                    processed_actions_count["value"] = len(log)
-
-        # ----------------------------------------------------------------
+        driver = InterviewDriver(graph, f"interview-{interview_id}", tracker, recorder, speak, cues.send, on_complete)
+        interviewer.driver = driver
 
         @session.on("user_input_transcribed")
-        def _on_user_transcript(ev):
-            if not ev.is_final:
+        def _on_transcribed(ev):
+            if ev.is_final and ev.transcript.strip():
+                interviewer.latest_final_transcript = (interviewer.latest_final_transcript + " " + ev.transcript).strip()
+                interviewer.transcript_ready.set()
+
+        @session.on("user_state_changed")
+        def _on_user_state(ev):
+            tracker.on_user_state(ev.new_state)
+            if ev.new_state == "away":  # SILENCE_TIMEOUT_S with nobody speaking
+                asyncio.create_task(driver.handle_silence())
+
+        @session.on("agent_state_changed")
+        def _on_agent_state(ev):
+            latency = tracker.on_agent_state(ev.new_state)
+            if latency is not None:
+                logger.info("latency candidate-stop -> agent-start: %d ms", latency)
+
+        @session.on("conversation_item_added")
+        def _on_item(ev):
+            item = ev.item
+            role = getattr(item, "role", None)
+            text = getattr(item, "text_content", None) or ""
+            metrics = getattr(item, "metrics", {}) or {}
+            directive = getattr(driver, "current", None)
+            node = directive.node if directive else "intro"
+            qid = directive.question_id if directive else ""
+            if role == "user":
+                tracker.on_user_message_metrics(metrics.get("stopped_speaking_at"))
+                recorder.add("candidate", text, tracker.ms(metrics.get("started_speaking_at")), node, qid)
+            elif role == "assistant":
+                tracker.on_agent_message(item.interrupted)
+                latency = tracker.latencies_ms[-1] if tracker.latencies_ms else None
+                recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
+                             interrupted=item.interrupted, latency_ms=latency)
+
+        @ctx.room.on("data_received")
+        def _on_data(packet: rtc.DataPacket):
+            sender = packet.participant.identity if packet.participant else ""
+            if packet.topic != "recruiter" or not sender.startswith("recruiter-"):
                 return
-            if not awaiting_answer["value"]:
+            try:
+                msg = json.loads(packet.data.decode())
+            except ValueError:
                 return
-            if processing_answer["value"]:
-                return
-            if hitl_mirror["paused"]:
-                # Dropped, not buffered — see ARCHITECTURE.md.
-                logger.info("dropping transcript while HITL paused")
-                return
+            if msg.get("type") == "inject" and msg.get("question"):
+                asyncio.create_task(driver.inject(msg["question"]))
+            elif msg.get("type") == "end":
+                asyncio.create_task(driver.end())
+            elif msg.get("type") in ("pause", "resume"):
+                driver.paused = msg["type"] == "pause"
+                if driver.paused:
+                    session.generate_reply(instructions="Tell the candidate the hiring team asked for a short pause "
+                                                        "and you'll continue in a moment.")
 
-            awaiting_answer["value"] = False
-            processing_answer["value"] = True
+        @ctx.room.on("participant_disconnected")
+        def _on_left(participant: rtc.RemoteParticipant):
+            if not participant.identity.startswith("recruiter-"):
+                done.set()  # candidate left; state is checkpointed, a rejoin resumes it
 
-            async def process_answer():
-                try:
-                    await _advance_and_ask(resume_value=ev.transcript)
-                except Exception:
-                    logger.exception("Error processing candidate answer")
-                finally:
-                    processing_answer["value"] = False
+        await session.start(agent=interviewer, room=ctx.room)
+        store.update_meta(interview_id, status="in_progress", interview_started_at=recorder.transcript.started_at)
+        mode = await driver.start(initial)
+        logger.info("interview %s started (%s)", interview_id, mode)
 
-            asyncio.create_task(process_answer())
-
-        sk = os.getenv("SIMLI_API_KEY")
-        sf = os.getenv("SIMLI_FACE_ID")
-        logger.info("SIMLI CHECK -> key_present=%s key_len=%s face_id=%r", bool(sk), len(sk or ""), sf)
-
-        simli_avatar = simli.AvatarSession(
-            simli_config=simli.SimliConfig(
-                api_key=os.getenv("SIMLI_API_KEY"),
-                face_id=os.getenv("SIMLI_FACE_ID"),
-            ),
-        )   
-        try:
-            await simli_avatar.start(session, room=ctx.room)
-            logger.info("Simli avatar.start() returned OK")
-        except Exception:
-            logger.exception("Simli avatar failed to start")
-
-        await session.start(
-            agent=Interviewer(resume.candidate_name),
-            room=ctx.room,
-        )
-
-        # RESUME / RECOVERY: check for existing checkpointed state under
-        # this thread_id before starting fresh — a reconnect re-prompts
-        # instead of restarting from intro.
-        existing = await graph.aget_state(config)
-        processed_actions_count["value"] = len(existing.values.get("hitl_actions_log", []))
-
-        if not existing.values:
-            await _advance_and_ask(resume_value=None)
-        elif existing.values.get("is_complete") or existing.values.get("hitl_status") == HITLStatus.TERMINATED:
-            await _finish_interview()
-        elif existing.values.get("hitl_status") == HITLStatus.PAUSED:
-            hitl_mirror["paused"] = True
-            await session.generate_reply(
-                instructions=(
-                    f"Let {resume.candidate_name} know the interview has "
-                    "reconnected but is currently paused, and ask them to "
-                    "hold for a moment."
-                )
-            )
-        else:
-            await _speak_question(existing.values, first_question=False, reconnect=True)
-
-        asyncio.create_task(_external_hitl_poll_loop())
-        await interview_done.wait()
+        await done.wait()
+        recorder.flush()
+        store.update_meta(interview_id, latency=tracker.latency_summary())
+        if driver.complete:
+            try:
+                card = await asyncio.to_thread(score_interview, interview_id, store)
+                logger.info("scored %s: %s %.2f", interview_id, card.recommendation, card.overall_score)
+            except Exception:
+                logger.exception("scoring failed; run scripts/score_interview.py --id %s", interview_id)
+    ctx.shutdown("interview finished")
 
 
 if __name__ == "__main__":

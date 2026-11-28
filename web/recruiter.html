@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FirstRound Recruiter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/npm/@met4citizen/talkinghead@1.8.2/modules/talkinghead.mjs",
+      "headaudio": "https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/headaudio.min.mjs",
+      "livekit-client": "https://cdn.jsdelivr.net/npm/livekit-client@2.15.8/dist/livekit-client.esm.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>FirstRound <span class="muted" style="font-weight:500">· Recruiter</span></div>
+  <div id="health" class="row"></div>
+</header>
+<div class="console">
+  <aside class="sidebar">
+    <form id="newForm" class="drop">
+      <strong>New interview</strong>
+      <label class="field">Candidate resume (PDF, DOCX, TXT)<input type="file" name="resume" accept=".pdf,.docx,.txt,.md" required /></label>
+      <label class="field">Job description file (optional)<input type="file" name="jd" accept=".pdf,.docx,.txt,.md" /></label>
+      <label class="field">…or paste the JD<textarea name="jd_text" rows="3" placeholder="Leave both empty to use inputs/jd.txt"></textarea></label>
+      <button class="btn btn-primary" type="submit">Prepare interview</button>
+    </form>
+    <div class="list" id="list" aria-label="Interviews"></div>
+  </aside>
+  <main class="main" id="main">
+    <div class="card panel">
+      <h2>Interviews</h2>
+      <p class="muted" style="margin:0">Upload a resume to start. FirstRound parses it, reviews the candidate's real GitHub code,
+        and drafts 12 questions. <strong>Nothing reaches a candidate until you approve the plan.</strong></p>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
+<script type="module" src="/static/js/recruiter.js"></script>
+</body>
+</html>
