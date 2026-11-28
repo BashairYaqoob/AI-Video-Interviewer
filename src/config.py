@@ -50,6 +50,14 @@ PHASE_QUOTAS = {
     "scenario": 1,
 }
 PHASE_ORDER = ["resume_probe", "jd_fit", "github_deepdive", "scenario"]
+# A phase is skipped once this fraction of the time budget has elapsed, so a
+# chatty early phase can never starve the GitHub deep-dive (>=3 code questions).
+PHASE_DEADLINES = {
+    "resume_probe": 0.25,
+    "jd_fit": 0.42,
+    "github_deepdive": 0.82,
+    "scenario": 0.88,
+}
 SOURCE_TO_PHASE = {
     "resume": "resume_probe",
     "jd": "jd_fit",
