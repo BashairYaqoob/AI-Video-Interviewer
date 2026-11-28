@@ -14,6 +14,12 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env", override=True)
 
+
+def _env(name: str, default: str = "") -> str:
+    """Like os.getenv, but an empty value (e.g. `AVATAR_URL=` copied from .env.example) means "use the default"."""
+    value = os.getenv(name, "").strip()
+    return value or default
+
 INPUTS_DIR = ROOT_DIR / "inputs"
 PROMPTS_DIR = ROOT_DIR / "prompts"
 OUTPUT_DIR = ROOT_DIR / "output"
@@ -22,15 +28,15 @@ INTERVIEWS_DIR = OUTPUT_DIR / "interviews"
 CACHE_DIR = OUTPUT_DIR / ".cache"
 CHECKPOINT_DB = OUTPUT_DIR / "checkpoints.sqlite"
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
-GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
-GEMINI_REALTIME_MODEL = os.getenv("GEMINI_REALTIME_MODEL", "")  # empty = plugin default
-GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Puck")
-INTERVIEW_LANGUAGE = os.getenv("INTERVIEW_LANGUAGE", "en-US")  # BCP-47; pins Gemini's speech recognition
+GEMINI_API_KEY = _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
+GEMINI_TEXT_MODEL = _env("GEMINI_TEXT_MODEL", "gemini-flash-latest")
+GEMINI_REALTIME_MODEL = _env("GEMINI_REALTIME_MODEL", "")  # empty = plugin default
+GEMINI_VOICE = _env("GEMINI_VOICE", "Puck")
+INTERVIEW_LANGUAGE = _env("INTERVIEW_LANGUAGE", "en-US")  # BCP-47; pins Gemini's speech recognition
 # Silence (s) before the candidate's turn is considered finished. Lower = faster replies but more
 # mid-sentence cut-offs; the first real call at 0.5 s split answers into fragments.
-ENDPOINTING_MIN_DELAY_S = float(os.getenv("ENDPOINTING_MIN_DELAY_S", "0.8"))
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+ENDPOINTING_MIN_DELAY_S = float(_env("ENDPOINTING_MIN_DELAY_S", "0.8"))
+GITHUB_TOKEN = _env("GITHUB_TOKEN", "")
 
 # --- Question plan -------------------------------------------------------
 PLAN_QUESTION_COUNT = 12
@@ -41,8 +47,8 @@ MAX_PLAN_ATTEMPTS = 3  # planner retries when grounding validation fails
 MAX_FOLLOW_UPS = 2  # per topic; probes + bluff verifications share this cap
 MAX_RECOVERIES = 2  # per topic; silence / off-topic / "repeat that"
 MAX_CANDIDATE_QUESTIONS = 2
-SILENCE_TIMEOUT_S = float(os.getenv("SILENCE_TIMEOUT_S", "15"))
-TIME_BUDGET_S = int(os.getenv("INTERVIEW_TIME_BUDGET_S", "720"))  # 12 min hard stop
+SILENCE_TIMEOUT_S = float(_env("SILENCE_TIMEOUT_S", "15"))
+TIME_BUDGET_S = int(_env("INTERVIEW_TIME_BUDGET_S", "720"))  # 12 min hard stop
 MIN_INTERVIEW_S = 480  # 8 min: the brief's minimum length
 CANDIDATE_QS_RESERVE_S = 90  # time kept back for candidate questions + wrap-up
 
@@ -75,12 +81,12 @@ HIRE_THRESHOLD = 3.8
 NO_HIRE_THRESHOLD = 2.8
 
 # --- Realtime / web ----------------------------------------------------------
-LIVEKIT_URL = os.getenv("LIVEKIT_URL", "")
-LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "")
-LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET", "")
+LIVEKIT_URL = _env("LIVEKIT_URL", "")
+LIVEKIT_API_KEY = _env("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = _env("LIVEKIT_API_SECRET", "")
 AGENT_NAME = "ai-interviewer"
-AVATAR_URL = os.getenv(
+AVATAR_URL = _env(
     "AVATAR_URL",
     "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@1.8/avatars/brunette.glb",
 )
-AVATAR_BODY = os.getenv("AVATAR_BODY", "F")
+AVATAR_BODY = _env("AVATAR_BODY", "F")
