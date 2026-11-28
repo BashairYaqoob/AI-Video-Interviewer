@@ -20,3 +20,9 @@ output/*.sqlite-shm
 # OS/editor cruft
 .DS_Store
 Thumbs.db
+# Interview archive, checkpoints and API cache: candidate PII, regenerated per run
+output/interviews/
+output/.cache/
+output/*.sqlite*
+*.tmp
+.pytest_cache/
