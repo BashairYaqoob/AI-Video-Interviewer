@@ -1,0 +1,198 @@
+{
+  "persona": "nervous",
+  "expected": "hire (near Strong)",
+  "expected_rank": 2,
+  "behaviour": "Long pauses, restarts, apologises, but technically correct once it arrives",
+  "transcript": {
+    "turns": [
+      {
+        "speaker": "agent",
+        "text": "Hi Sam, thanks for joining. I'm an AI interviewer for the Junior AI Engineer role at Northwind Labs. This call is recorded for the hiring team and takes about ten minutes. Is that okay, and are you ready?",
+        "timestamp_ms": 0,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, yes, sorry, yes, I'm ready. A bit nervous.",
+        "timestamp_ms": 18240,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "Walk me through doc-qa-bot end to end: what problem it solves and how it's built.",
+        "timestamp_ms": 22920,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Sorry, um, okay. So doc-qa-bot, it answers questions over, um, around 300 policy PDFs. I, uh, I parse them with pdfplumber, split them with a recursive splitter, put the embeddings in Chroma, and FastAPI serves it. Sorry, and it retrieves the top 4 chunks and makes the LLM cite page numbers, because people didn't trust it without sources.",
+        "timestamp_ms": 33570,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you explain embeddings to a product manager with no ML background?",
+        "timestamp_ms": 58830,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, let me think. Sorry. An embedding is, uh, a list of numbers for a sentence, so sentences that mean similar things end up close together. Like a map where related books are near each other, and search finds the nearest ones to your question.",
+        "timestamp_ms": 68820,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "agent",
+        "text": "How do you choose chunk size and overlap for RAG, and how do you know retrieval is actually good?",
+        "timestamp_ms": 88620,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Sorry, let me start again. I, um, I tried 500, 800 and 1200 characters. I made a small eval set of 40 questions with the page that answers each one, and I measured recall at 4. Uh, 800 with 120 overlap got 0.85, and 1200 got 0.72, because bigger chunks mixed two sections. Sorry, and the trade-off is more chunks and a bit more latency.",
+        "timestamp_ms": 100590,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you break down exposing a RAG pipeline as a REST API for about 50 concurrent users?",
+        "timestamp_ms": 128790,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, okay. I'd split it into, uh, an offline ingestion job, a retrieval service, and the API. FastAPI with async endpoints, load the vector store once at startup, not per request. Sorry, the LLM call is the bottleneck, so I'd stream tokens and put a queue with a concurrency limit in front of the model. And load test with Locust before adding workers.",
+        "timestamp_ms": 140430,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/ingest.py uses RecursiveCharacterTextSplitter with chunk_size=800 and chunk_overlap=120. Why those values?",
+        "timestamp_ms": 167790,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, sorry, yes. In ingest.py the RecursiveCharacterTextSplitter, uh, chunk_size 800 and chunk_overlap 120, came from that 40-question eval. The overlap is about 15 percent, I added it because answers were, um, cut at section boundaries, so a definition and its exception were in different chunks. Recall went up, I accepted about 15 percent more storage.",
+        "timestamp_ms": 177450,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Your commit 4e1c9a2 in doc-qa-bot says 'fix duplicate chunks on re-ingest'. What was the bug and how did you find it?",
+        "timestamp_ms": 201450,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Oh, sorry, um, that one. Re-running ingest added the same PDF again, so the top 4 results were, uh, identical chunks. I counted the collection size before and after a re-ingest and it doubled. Sorry. The fix in 4e1c9a2 hashes the chunk text plus file name into an id and upserts instead of adding, so re-ingesting is idempotent.",
+        "timestamp_ms": 214080,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/api.py returns a StreamingResponse from the /ask endpoint. Why stream the answer?",
+        "timestamp_ms": 239340,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, because the full answer takes about 6 to 8 seconds, but the first token comes in under a second. With StreamingResponse the user sees text right away, so, uh, people stopped double-submitting. Sorry, the downside is if the model fails halfway the status is already 200, so I send an error event in the stream.",
+        "timestamp_ms": 249660,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "agent",
+        "text": "Retrieval quality drops right after you add ten thousand new PDFs. How do you investigate?",
+        "timestamp_ms": 274080,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Sorry, give me a second. Um. First I'd re-run the eval set to confirm the drop is real. Then check if the new PDFs were parsed properly, uh, scanned ones give empty text, and if duplicates crowd out good chunks. I'd look at which documents the bad answers retrieve. I haven't used rerankers in production, sorry, but I'd try metadata filters or a reranker and measure recall again.",
+        "timestamp_ms": 284730,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "agent",
+        "text": "We're nearly at time. What questions do you have for me about the role?",
+        "timestamp_ms": 314190,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "Um, sorry, yes. How do you evaluate models before shipping them? Is there an offline eval set?",
+        "timestamp_ms": 324510,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "The role works on prototyping AI-powered applications with LLM frameworks and RAG. I don't have details on the team's weekly routine; the hiring team will follow up on that. Anything else?",
+        "timestamp_ms": 332550,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "No, that's all, thank you.",
+        "timestamp_ms": 348480,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "That's all from me. Thank you Sam, I really appreciated the conversation. The hiring team will review it and get back to you with next steps. Goodbye!",
+        "timestamp_ms": 351480,
+        "node": "wrap_up",
+        "interrupted": false,
+        "question_id": ""
+      }
+    ],
+    "interview_id": "eval-nervous",
+    "candidate_name": "Sam Rivera",
+    "role": "Junior AI Engineer",
+    "guardrail_flags": []
+  }
+}

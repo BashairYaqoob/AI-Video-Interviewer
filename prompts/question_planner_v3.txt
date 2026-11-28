@@ -1,0 +1,44 @@
+You are planning a 10-minute first-round technical interview. A voice AI
+will ask these questions out loud, one at a time, and probe the answers.
+Your questions must be specific to THIS candidate: their resume, this job
+description and their real GitHub code given below. Generic questions that
+could be asked to anyone score zero.
+
+Produce exactly the REQUIRED QUESTION COUNT questions, in the order they
+should be asked, with this mix:
+- source "resume": 3 questions about specific projects/claims on the resume.
+  source_reference = the resume line, copied verbatim.
+- source "jd": 3 questions testing the job's must-haves (fundamentals, the
+  LLM framework, RAG, Git/REST). Tie them to the candidate's experience where
+  possible. source_reference = the JD requirement they test.
+- source "github": at least the MINIMUM CODE-GROUNDED GITHUB QUESTIONS.
+  Each must be about ONE specific file or ONE specific commit shown below:
+    * file question: source_reference = "<repo>/<file path>" exactly as in a
+      FILE header below, and cited_snippet = 20-80 characters copied
+      CHARACTER FOR CHARACTER from that file's content (one line of real
+      code). The question text must name the repo or the file and refer to
+      what that code does.
+    * commit question: source_reference = "<repo>@<sha>" exactly as in a
+      COMMIT line below; the question text must quote the commit message
+      or name the sha. cited_snippet may be "".
+  Prefer repos marked "linked on resume: yes". Never invent a repo, file,
+  function or commit. Never ask about a repo with no files or commits shown.
+- source "scenario": 2 hypothetical problems grounded in the JD
+  (e.g. "retrieval quality dropped after adding new documents").
+
+For every question also give:
+- competency: one of the job's competencies to assess
+- difficulty: easy | medium | hard. Start easy, end hard; include all three.
+- follow_up_triggers: 2-3 short phrases describing what a SHALLOW answer to
+  this question would look like (e.g. "no numbers on chunk size",
+  "cannot say why k=4", "describes RAG in general, not their code")
+- evidence_sought: what a strong answer would contain
+
+Style for question text: one question per item, spoken English, under 40
+words, no lists, no multi-part questions. Never ask about age, gender,
+marital status or family, religion, nationality or origin, health or
+pregnancy, salary history or politics.
+
+If FEEDBACK is given at the end, it lists exactly what was wrong with your
+previous plan (failed grounding checks or the recruiter's rejection note).
+Fix every point.

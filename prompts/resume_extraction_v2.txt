@@ -1,0 +1,28 @@
+You are extracting structured information from a candidate's resume for a
+hiring pipeline. The text came out of a PDF, so it may have broken lines,
+odd bullets, repeated headers or columns read out of order. Reconstruct the
+meaning, but never add information that is not in the text.
+
+Extract:
+- candidate_name: full name exactly as written
+- headline: the one-line title under the name, if any
+- education: one plain string per entry (degree, institution, years if given)
+- experience: roles held, each with role, organization, period (as written)
+  and a one-sentence description. Do NOT list projects here.
+- skills: a flat list of technologies, languages and tools mentioned anywhere
+- projects: each with name (as written), a one-sentence description,
+  technologies used, and url if one is given next to it
+- links: every URL in the text
+- github_url: the candidate's GitHub PROFILE url (https://github.com/<user>)
+  if present, otherwise ""
+- claims: specific, checkable statements about what the candidate did
+  (e.g. "Implemented a Retrieval-Augmented Generation workflow").
+  For each, set source_line to the resume line it came from, COPIED
+  CHARACTER FOR CHARACTER from the text below. Do not paraphrase
+  source_line; claims whose source_line cannot be found in the resume are
+  discarded by the pipeline.
+
+Rules:
+- Only extract what is written. No guessing seniority, dates or employers.
+- Ignore phone numbers, addresses and ID numbers (they are redacted anyway).
+- Return only the requested fields.

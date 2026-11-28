@@ -1,0 +1,107 @@
+{
+  "note": "Shared synthetic candidate profile for all five personas (same resume, same GitHub, different interview behaviour).",
+  "jd": {
+    "title": "Junior AI Engineer",
+    "company": "Northwind Labs",
+    "location": "Karachi",
+    "seniority": "0-2 years",
+    "must_have_skills": [
+      "Python",
+      "LangChain or LangGraph",
+      "RAG",
+      "Git",
+      "REST APIs"
+    ],
+    "nice_to_have_skills": [],
+    "responsibilities": [],
+    "competencies": [
+      "Shipping ability",
+      "Technical depth",
+      "Problem decomposition",
+      "Debugging",
+      "Communication"
+    ]
+  },
+  "resume": {
+    "candidate_name": "Sam Rivera",
+    "headline": "",
+    "education": [],
+    "experience": [],
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Chroma",
+      "Git"
+    ],
+    "projects": [
+      {
+        "name": "doc-qa-bot",
+        "description": "RAG assistant over company PDFs",
+        "technologies": [
+          "FastAPI",
+          "LangChain",
+          "Chroma"
+        ],
+        "url": ""
+      }
+    ],
+    "links": [],
+    "github_url": "https://github.com/sam-rivera-dev",
+    "claims": [
+      {
+        "claim": "Built doc-qa-bot",
+        "source_line": "Built doc-qa-bot, a RAG assistant over company PDFs (FastAPI, LangChain, Chroma)."
+      }
+    ]
+  },
+  "github": {
+    "username": "sam-rivera-dev",
+    "profile_url": "https://github.com/sam-rivera-dev",
+    "fetched_at": "",
+    "authenticated": false,
+    "warnings": [],
+    "repositories": [
+      {
+        "name": "doc-qa-bot",
+        "description": "",
+        "url": "",
+        "languages": [
+          "Python"
+        ],
+        "stars": 0,
+        "created_at": "",
+        "pushed_at": "",
+        "default_branch": "main",
+        "mentioned_in_resume": true,
+        "readme_excerpt": "",
+        "files": [
+          {
+            "path": "app/ingest.py",
+            "content": "from langchain_text_splitters import RecursiveCharacterTextSplitter\n\ndef ingest(pdf_paths, store):\n    splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=120)\n    for path in pdf_paths:\n        chunks = splitter.split_documents(load_pdf(path))\n        ids = [chunk_id(c) for c in chunks]\n        store.upsert(ids=ids, documents=chunks)\n",
+            "language": "py"
+          },
+          {
+            "path": "app/api.py",
+            "content": "from fastapi import FastAPI\nfrom fastapi.responses import StreamingResponse\n\napp = FastAPI()\n\n@app.post(\"/ask\")\nasync def ask(question: str):\n    return StreamingResponse(stream_answer(question), media_type=\"text/event-stream\")\n",
+            "language": "py"
+          }
+        ],
+        "commits": [
+          {
+            "sha": "4e1c9a2",
+            "message": "fix duplicate chunks on re-ingest",
+            "date": "2026-04-11T09:00:00Z"
+          }
+        ],
+        "cadence": {
+          "commits_sampled": 0,
+          "first_commit": "",
+          "last_commit": "",
+          "active_weeks": 0,
+          "commits_per_active_week": 0.0
+        }
+      }
+    ]
+  }
+}

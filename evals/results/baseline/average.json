@@ -1,0 +1,54 @@
+{
+  "candidate_name": "Sam Rivera",
+  "role": "Junior AI Engineer",
+  "interview_date": "2026-11-28",
+  "duration_seconds": 225,
+  "competencies": [
+    {
+      "name": "Shipping ability",
+      "score": 2,
+      "confidence": 0.65,
+      "evidence_quote": "I built most of it myself, the ingestion and the API.",
+      "reasoning": "Feature-based: q1: words=18, numbers=0, tech_terms=2, identifiers=0, reasoning=0, ownership=1"
+    },
+    {
+      "name": "Technical depth",
+      "score": 4,
+      "confidence": 0.58,
+      "evidence_quote": "Usually you pick a chunk size that is not too big and not too small, maybe around 500 to 1000 characters, with some overlap so context isn't lost.",
+      "reasoning": "Feature-based: q2: words=44, numbers=2, tech_terms=5, identifiers=0, reasoning=1, ownership=0"
+    },
+    {
+      "name": "Problem decomposition",
+      "score": 1,
+      "confidence": 0.5,
+      "evidence_quote": "I would use FastAPI with an endpoint that takes the question and returns the answer.",
+      "reasoning": "Feature-based: q3: words=29, numbers=0, tech_terms=4, identifiers=0, reasoning=0, ownership=0"
+    },
+    {
+      "name": "Debugging",
+      "score": 1,
+      "confidence": 0.65,
+      "evidence_quote": "There were duplicate chunks when I ran ingestion twice, so I changed it to not add the same documents again.",
+      "reasoning": "Feature-based: q5: words=31, numbers=0, tech_terms=1, identifiers=0, reasoning=0, ownership=0"
+    },
+    {
+      "name": "Communication",
+      "score": 1,
+      "confidence": 0.5,
+      "evidence_quote": "Embeddings are vectors that represent the meaning of text, so similar texts have similar vectors, and you can compare them with cosine similarity to find related content.",
+      "reasoning": "Feature-based: q8: words=27, numbers=0, tech_terms=3, identifiers=0, reasoning=0, ownership=0"
+    }
+  ],
+  "overall_score": 1.83,
+  "recommendation": "no_hire",
+  "recommendation_reasoning": "Deterministic baseline (no LLM). Confidence-weighted overall 1.83/5 across 5 evidenced competencies (hire >= 3.8, no_hire < 2.8).",
+  "strengths": [
+    "q2 (Technical depth): specific, evidenced answer"
+  ],
+  "concerns": [],
+  "guardrail_flags": [],
+  "github_grounded_questions_asked": 3,
+  "confidence": 0.58,
+  "scorer": "baseline:answer_assessor"
+}

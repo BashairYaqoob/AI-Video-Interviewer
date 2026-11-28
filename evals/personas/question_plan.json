@@ -1,0 +1,99 @@
+{
+  "questions": [
+    {
+      "id": "q1",
+      "text": "Walk me through doc-qa-bot end to end: what problem it solves and how it's built.",
+      "competency": "Shipping ability",
+      "source": "resume",
+      "source_reference": "Built doc-qa-bot, a RAG assistant over company PDFs (FastAPI, LangChain, Chroma).",
+      "difficulty": "easy",
+      "follow_up_triggers": [
+        "no architecture",
+        "no users or outcome"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "How do you choose chunk size and overlap for RAG, and how do you know retrieval is actually good?",
+      "competency": "Technical depth",
+      "source": "jd",
+      "source_reference": "RAG: chunking, embeddings, retrieval quality",
+      "difficulty": "medium",
+      "follow_up_triggers": [
+        "no evaluation method",
+        "generic definition of RAG"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "How would you break down exposing a RAG pipeline as a REST API for about 50 concurrent users?",
+      "competency": "Problem decomposition",
+      "source": "jd",
+      "source_reference": "Git and REST APIs",
+      "difficulty": "medium",
+      "follow_up_triggers": [
+        "no components named",
+        "ignores concurrency"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "In doc-qa-bot, app/ingest.py uses RecursiveCharacterTextSplitter with chunk_size=800 and chunk_overlap=120. Why those values?",
+      "competency": "Technical depth",
+      "source": "github",
+      "source_reference": "doc-qa-bot/app/ingest.py",
+      "cited_snippet": "RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=120)",
+      "difficulty": "medium",
+      "follow_up_triggers": [
+        "cannot say why 800",
+        "describes RAG generally"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Your commit 4e1c9a2 in doc-qa-bot says 'fix duplicate chunks on re-ingest'. What was the bug and how did you find it?",
+      "competency": "Debugging",
+      "source": "github",
+      "source_reference": "doc-qa-bot@4e1c9a2",
+      "difficulty": "hard",
+      "follow_up_triggers": [
+        "no root cause",
+        "no detection method"
+      ]
+    },
+    {
+      "id": "q6",
+      "text": "In doc-qa-bot, app/api.py returns a StreamingResponse from the /ask endpoint. Why stream the answer?",
+      "competency": "Shipping ability",
+      "source": "github",
+      "source_reference": "doc-qa-bot/app/api.py",
+      "cited_snippet": "return StreamingResponse(stream_answer(question), media_type=\"text/event-stream\")",
+      "difficulty": "medium",
+      "follow_up_triggers": [
+        "no latency reasoning"
+      ]
+    },
+    {
+      "id": "q7",
+      "text": "Retrieval quality drops right after you add ten thousand new PDFs. How do you investigate?",
+      "competency": "Debugging",
+      "source": "scenario",
+      "source_reference": "RAG retrieval quality",
+      "difficulty": "hard",
+      "follow_up_triggers": [
+        "guesses a fix without measuring"
+      ]
+    },
+    {
+      "id": "q8",
+      "text": "How would you explain embeddings to a product manager with no ML background?",
+      "competency": "Communication",
+      "source": "jd",
+      "source_reference": "Communication",
+      "difficulty": "easy",
+      "follow_up_triggers": [
+        "jargon only"
+      ]
+    }
+  ]
+}

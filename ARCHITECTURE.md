@@ -1,321 +1,222 @@
-# Architecture — AI Video Interviewer
-
-## Goal
-
-A realtime, evidence-grounded AI interviewing system: an AI interviewer
-joins a live video call, asks candidate-specific questions grounded in
-the candidate's resume, the job description, and their GitHub code, and
-produces a defensible hiring scorecard.
+# Architecture
 
 ```
-Recruiter uploads JD + Resume
-        ↓
-Structured extraction (JD, Resume, GitHub, Gap Analysis)
-        ↓
-Question Plan generated
-        ↓
-Recruiter Approval Gate  (approve / edit / reject)
-        ↓
-Live Interview (LiveKit + Gemini Realtime + LangGraph)
-        ↓
-Transcript + Evidence + HITL audit log
-        ↓
-Scoring / Scorecard / PDF report   [not yet built]
-        ↓
-MCP recruiter interface            [not yet built]
+                         PHASE 1: PREP (LangGraph, offline)                              PHASE 3: SCORING
+ recruiter ──upload──► parse_jd ─────────────────┐                                     transcript.json
+ (web / CLI)           parse_resume ─► github_agent ─► gap_analysis ─► question_planner        │
+                                                                          │   ▲              scorer (Gemini)
+                                                                   validate_plan│ retry          │
+                                                                          ▼   │ w/ feedback  evidence_check ──► reject
+                                                          ┌──── recruiter_review ◄── reject     │   (no quote, no score)
+                                                          │      [interrupt()]   ─── edit ✓     ▼
+                                                  approve │                               scorecard.json
+                                                          ▼                               report.pdf ──► MCP server
+                                                   finalize_plan ── question_plan.json           (Claude Desktop)
+                                                                        │ approved_by_human
+          PHASE 2: LIVE CALL                                            ▼
+ candidate browser ◄──WebRTC──► LiveKit Cloud ◄──► agent worker (src/realtime/agent.py)
+  TalkingHead 3D face              │                 Silero VAD: turns + barge-in
+  + HeadAudio lip-sync             │                 Gemini Live: native audio in/out (no auto-replies)
+  (from the agent's audio)         │                 InterviewDriver ──► interview graph (SQLite checkpoint)
+ recruiter (hidden) ◄──────────────┘                 TranscriptRecorder ──► transcript.json (every turn)
 ```
 
-Built incrementally — each layer was verified working before the next
-was added.
+The generated diagrams of both graphs (from the compiled code, never hand-drawn) are in
+[docs/graph.md](docs/graph.md). Regenerate them with `python scripts/export_graph.py`.
 
----
+## The graphs
 
-## Current status at a glance
+### Phase 1: prep graph (`build_prep_graph` in `src/graph.py`)
 
-| Layer | Status |
+| Node | Does | Writes |
+|---|---|---|
+| `parse_jd` | JD → title, must-haves, competencies, seniority (Gemini structured output) | `output/prep/jd.json` |
+| `parse_resume` | PDF → text (phones/IDs redacted) → roles, skills, projects, claims with verbatim source lines | `output/prep/resume.json` |
+| `github_agent` | GitHub REST: non-fork repos (resume-linked first), languages, README, 3 real source files, 30 commits + cadence | `output/prep/github.json` |
+| `gap_analysis` | each JD requirement → verified / claimed_only / github_only / missing (deterministic) | `gap_analysis.json` |
+| `question_planner` | 12 questions, `{competency, source, source_reference, difficulty, follow_up_triggers}` | |
+| `validate_plan` | proves each github question against fetched code (verbatim snippet) or a fetched commit SHA; removes banned questions | `question_plan.json` (unapproved) |
+| `recruiter_review` | **`interrupt()`**: checkpointed to SQLite; resumes only on approve / edit / reject | |
+| `finalize_plan` | marks `approved_by_human: true`; only now can a candidate token be issued | `question_plan.json` |
+
+`parse_jd` and `parse_resume` run in parallel, and `gap_analysis` joins them. There are two
+conditional edges:
+- `route_after_validation`: grounding failed → back to the planner with the validator's exact
+  reasons (max 3 attempts), otherwise → recruiter.
+- `route_after_review`: approve/edit → finalize; reject → planner with the recruiter's note;
+  an invalid edit (for example a banned question) → ask the recruiter again.
+
+### Phase 2: live interview graph (`build_interview_graph`)
+
+`intro → listen → assess →` *(route)* `→ resume_probe | jd_fit | github_deepdive | scenario →
+listen → … → candidate_questions → wrap_up`, plus `follow_up`, `verify_claim`, `recovery`,
+`raise_difficulty`, `advance` and `recruiter_question`: **15 nodes, one file each** in
+`src/nodes/interview/`.
+
+`listen` calls `interrupt()` for every candidate turn. The realtime layer resumes it with a
+`CandidateEvent` (`answer | silence | end`, timestamp, `interrupted_agent`, recruiter
+questions).
+
+**Conditional edges**
+
+| Edge | Decision |
 |---|---|
-| Gemini API / Gemini Live (standalone) | ✅ |
-| LiveKit Cloud + Agents + Google plugin | ✅ |
-| Browser client (token server + `web/index.html`) | ✅ |
-| Document ingestion (JD/resume parsing) | ✅ |
-| GitHub grounding — evidence collection (repo/README) | ✅ |
-| GitHub grounding — real source-file fetching + citation validator | ✅ |
-| Gap analysis | ✅ |
-| Question planner (v2, code-grounded) | ✅ |
-| LangGraph interview engine (typed state, conditional edges) | ✅ |
-| Live LiveKit + Gemini Realtime interview loop | ✅ |
-| SQLite persistence (`AsyncSqliteSaver`) | ✅ |
-| Reconnect / resume | ✅ (basic path verified; edge cases pending) |
-| Runtime HITL controller (pause/resume/skip/override/terminate) | ✅ |
-| Pre-interview plan approval gate | ✅ |
-| External HITL control surface (separate API process) | ✅ |
-| Visible AI video face/avatar (Simli) | ✅ |
-| GitHub-grounded question proof (≥3 questions, deterministic) | ✅ (validator built; not yet exercised in a live interview) |
-| Guardrails (banned questions, evidence-required scoring) | ⏳ not started |
-| Final scoring / scorecard / PDF | ⏳ not started |
-| MCP server | ⏳ not started |
-| Live behavior validation (8+ min, barge-in, silence, bluff, etc.) | ⏳ not yet run |
-| 5-persona evaluation | ⏳ not started |
-| Prompt v1→v2 iteration docs | ⏳ partially started (question_planner only) |
----
+| `route_after_assess` | shallow → `follow_up` (cap `MAX_FOLLOW_UPS = 2`, then move on) · strong → `raise_difficulty` · bluff → `verify_claim` ("walk me through that file/commit", once per topic, shares the cap) · silence / off-topic / "repeat that" → `recovery` (cap 2) · time spent or end requested → `wrap_up` |
+| `route_next` | after a topic closes: recruiter question queued → `recruiter_question`; time budget gone → `wrap_up`; 90 s left → `candidate_questions`; otherwise the next phase with quota and time window left |
+| `route_after_ask` | a question blocked by the guardrail is never spoken → `advance` |
 
-## How we got here (condensed history)
+Nothing can loop forever: every loop is bounded by a per-topic counter, and a topic always ends
+in `advance`. `test_shallow_answer_gets_max_two_probes_then_moves_on` checks this.
 
-**Realtime foundation.** Started with a standalone Gemini Live
-WebSocket client to validate the model itself (mic capture, 16kHz PCM
-in / 24kHz PCM out, transcription, turn completion). Hit reliability
-issues with continuous mic streaming and spurious interruption events
-(`1011 internal error`, keepalive timeouts) — decided not to spend
-hackathon time building a production-grade realtime transport by hand,
-and adopted **LiveKit** as the transport/session layer, keeping Gemini
-as the model. This is Decision 2 below.
+**Phase time windows.** `route_next` skips a phase once its share of the budget has passed
+(resume 25%, jd 42%, github 82%, scenario 88%). This exists because an early simulation with
+45-second answers ran out of time after only 2 GitHub questions. The test
+`test_at_least_three_github_questions_asked_even_with_slow_answers` now guards it.
 
-**LiveKit Agent.** Registered a LiveKit Cloud project and got a
-`livekit-agents` worker (`ai-interviewer`) talking to Gemini Realtime
-through the LiveKit Google plugin, with manual turn control so every
-agent utterance is graph-driven rather than Gemini free-responding off
-static instructions. Verified multi-turn conversation through the
-LiveKit Console before adding a browser client.
+### State: `InterviewState` (`src/state.py`)
 
-**Browser client.** `src/token_server.py` mints short-lived,
-room-scoped JWTs server-side (embedding `RoomAgentDispatch` so LiveKit
-auto-dispatches the agent into the room); `web/index.html` connects
-with `livekit-client` and publishes the candidate's mic. Secrets
-(`LIVEKIT_API_SECRET`, `GEMINI_API_KEY`) never reach the browser.
+| Field | Why it is in state, not in process memory |
+|---|---|
+| `jd, resume, github, plan` | nodes ground their questions in them, and a resumed process needs them |
+| `phase, asked_ids, phase_counts, current_question` | where we are; a dropped call resumes at the exact topic |
+| `follow_up_count, recovery_count, verified_topics` | the caps that make the conditional edges terminate |
+| `target_difficulty` | raised by strong answers and lowered after a topic ends shallow; question selection uses it |
+| `directive` | what the voice model must say next; re-spoken with "welcome back" after a reconnect |
+| `last_answer, last_event_kind, last_assessment` | input to and output of `assess`, read by the routers |
+| `injected_queue` | recruiter live-join questions, already guardrail-checked |
+| `turns, decisions, guardrail_flags` | logical Q/A log, routing audit trail ("follow_up 2/2 on q5: code"), flags for the scorecard |
+| `started_at_ms, now_ms, time_budget_s` | the clock comes from event timestamps, so routing is deterministic and testable |
 
-**Prep pipeline.** `scripts/run_prep_pipeline.py` runs document
-ingestion → structured extraction (Gemini, prompts in `prompts/`) →
-GitHub evidence collection → gap analysis → question planning,
-producing `output/{jd,resume,github,gap_analysis,interview_plan}.json`.
-Each stage is an independent, testable artifact.
+`PrepState` holds the parsed artifacts, the planner's drafts, the attempt and regeneration
+counters, and the review action.
 
-**Interview engine.** `src/interview/graph.py` (LangGraph): typed
-`InterviewState`, and a flow of `intro → ask_question → receive_answer
-[interrupt, pauses for the candidate] → analyze_answer → route` with
-conditional edges for follow-up (capped) vs. advance vs. close.
-Originally ran on an in-memory `MemorySaver`.
+### Checkpointer
 
-**Live integration + SQLite persistence + HITL (Milestones 5–6).**
-Wired the graph into the live voice pipeline: `AgentSession` +
-`turn_detection="vad"` drives `_advance_and_ask()`, which steps the
-graph and speaks the next question. Swapped the checkpointer from
-`MemorySaver` to `AsyncSqliteSaver` (`src/interview/checkpointer.py`)
-on the realtime path only — the synchronous test suite still uses
-`MemorySaver`. Added durable `thread_id` derivation (job metadata →
-room name → candidate/role hash fallback) so a dropped call can find
-its existing checkpoint. Added `src/interview/hitl.py`
-(`HITLController`): pause/resume/skip/override/terminate, implemented
-as reads/writes against the checkpointed state rather than new graph
-nodes — the graph structure itself is unchanged from Milestone 4.
+Both graphs use SQLite (`output/checkpoints.sqlite`). The prep graph uses `SqliteSaver`, the
+live graph uses `AsyncSqliteSaver`, and the serializer allow-lists exactly our own Pydantic
+classes. Thread ids are `prep-<interview_id>` and `interview-<interview_id>`, and
+`interview_id` travels in the agent dispatch metadata. When a dropped candidate rejoins they
+get a new room and a new agent job, but the same thread id. The driver finds the paused
+`listen` node, says "welcome back", repeats the pending question, and the transcript appends.
+Tests: `test_dropped_call_resumes_at_last_node_from_sqlite` and
+`test_paused_review_survives_process_restart`.
 
-**Checkpointer lifetime bug (found via first real multi-turn live
-test).** `ai_interviewer()`'s `async with open_sqlite_checkpointer()`
-block was closing the SQLite connection right after the first question
-was asked, because nothing kept the coroutine alive — the interview is
-actually driven afterward by an independent LiveKit event handler, not
-by `ai_interviewer()`'s own control flow. Fixed with an
-`interview_done = asyncio.Event()`, set on genuine completion, awaited
-at the end of `ai_interviewer()` to keep the checkpointer connection
-open for the interview's real lifetime; a `participant_disconnected`
-listener sets it as a safety net if the candidate just leaves.
+## Realtime design
 
-**Pre-interview approval gate (Phase 2).** The brief requires a
-recruiter approve/edit/reject the generated plan before an interview
-can start — the runtime `HITLController` doesn't cover this, since it
-only controls an interview already in progress. Added
-`PlanApprovalRecord`/`PlanApprovalStatus` (`src/interview/schemas.py`),
-`src/interview/plan_approval.py` (approve / edit-and-approve / reject /
-`get_approved_questions()`), and `scripts/approve_plan.py` (interactive
-+ non-interactive CLI). `agent.py` now calls `get_approved_questions()`
-before starting a session and raises before ever joining a room if the
-plan isn't approved — verified both that an approved plan proceeds
-normally and that the gate blocks an unapproved one.
+- **Gemini Live never decides what to say.** Its automatic activity detection is disabled, so it
+  cannot reply on its own. `Interviewer.on_user_turn_completed` passes the transcript to
+  `InterviewDriver` and raises `StopResponse`. The driver advances the graph and calls
+  `generate_reply(instructions=directive)`.
+- **Answer assessment is local** (`src/agents/answer_assessor.py`, well under 1 ms): it counts
+  numbers, technical terms, code identifiers, reasoning and ownership language, hedges, and
+  anchors from the cited code. An LLM call here would cost a full round-trip on every turn.
+  That is what made the original code move analysis off the critical path, which left the
+  live router able only to advance.
+- **Barge-in.** LiveKit's Silero VAD runs locally. 0.4 s of candidate speech while the agent
+  talks cancels the agent's speech handle and stops playout. The interrupted assistant message
+  carries `interrupted=true`, and `TurnTracker` passes `interrupted_agent` into the graph, so
+  `transcript.json` marks that agent turn. A cough under 1.5 s is a false interruption and the
+  agent resumes. In the browser HeadAudio follows the audio, so the mouth stops when the audio stops.
+- **Silence.** `user_away_timeout = 15 s` (`SILENCE_TIMEOUT_S`). When nobody has spoken for 15 s
+  and a question is pending, a `silence` event goes to `recovery`: "take your time, shall I
+  rephrase?". A second silence is followed by moving on.
+- **Duplicates and races.** One `asyncio.Lock`, an `awaiting_answer` flag and a 4 s
+  duplicate-transcript window mean that a late transcript, the silence timer and a recruiter
+  command can never advance the graph twice.
 
-**External HITL control surface (Phase 3).** `HITLController`'s
-methods only read/write checkpointed state — none of them call
-`graph.ainvoke()` — which makes it safe to drive from a **separate**
-process. `src/interview/hitl_api.py` is a small FastAPI app that
-opens its own short-lived `AsyncSqliteSaver` against the same on-disk
-file and `thread_id` the live agent is using, and exposes
-pause/resume/skip/override/terminate/status as HTTP endpoints. Because
-this process can't push into the running agent, a lightweight polling
-loop was added inside `ai_interviewer()`
-(`_external_hitl_poll_loop()`, ~3s interval) that watches
-`hitl_actions_log` for entries this process didn't originate itself,
-and reacts — ending the interview on an external terminate, muting
-turn-taking on pause, and (guarded against racing a real candidate
-answer) advancing past the current question on an external skip.
+### Latency (target < 1.2 s, candidate stops → agent starts)
 
+**How it is measured.** `TurnTracker` takes the candidate's end of speech from LiveKit's
+per-message metrics (`stopped_speaking_at`, backdated by the VAD to the real end of speech) and
+the agent's `agent_state_changed → speaking` timestamp. Every agent turn stores `latency_ms` in
+`transcript.json`, and `meta.json` stores the p50/p90 summary. `python scripts/latency_report.py`
+prints the numbers.
 
-**Visible AI avatar (Phase 4).** Integrated Simli's `AvatarSession` via
-`livekit-plugins-simli`, joining as a second, distinct room participant
-that publishes lip-synced video while `AgentSession` continues to drive
-audio/turn logic unchanged. Root cause of an initial "avatar never
-joins, no errors anywhere" symptom: stale placeholder values
-(`your_key_here` / `your_face_id_here`) had been set as real Windows
-environment variables at some point, and `load_dotenv()`'s default
-behavior of not overriding existing environment variables meant every
-`.env` edit was being silently ignored. Fixed by removing the stray
-OS-level variables and switching to `load_dotenv(override=True)` so a
-project `.env` file can never again be silently shadowed this way.
+**Measured result:** `TODO (fill in after the recorded interview)`: p50 ___ ms · p90 ___ ms ·
+___% of turns under 1.2 s, over ___ turns. *No number is given here yet because no live call has
+been run with this version. The sandbox it was built in had no LiveKit or Gemini keys, and the
+brief asks for a measured number, not a guessed one.*
 
-**GitHub grounding (Phase 6).** The offline evidence pipeline
-originally only fetched repo-level metadata (description, languages, a
-1000-char README excerpt) — nothing that could ground a question in
-actual code. Extended `src/ingestion/github.py` to additionally pull a
-small number of real source files per repo via the git trees API
-(excluding non-source paths like `node_modules`, `tests`, `dist`), and
-extended `QuestionRecord` with an optional `github_citation` field
-(repo name, file path, verbatim snippet). `question_planner_v2.txt`
-requires the LLM to populate `github_citation` with a real, verbatim
-excerpt for every `question_type: "github"` question. Grounding is not
-trusted from the LLM's output alone: `src/interview/github_grounding.py`
-deterministically re-checks each citation against the actual fetched
-`github.json` evidence (repo exists, file was actually fetched, snippet
-is a real substring of that file's content) and requires at least 3
-questions to pass before the pipeline is considered to satisfy this
-brief requirement. `run_prep_pipeline.py` runs this check automatically
-and prints a per-question pass/fail report; the pipeline exits non-zero
-on failure without deleting the generated plan, so a recruiter can
-still inspect/edit a failing plan via `approve_plan.py` rather than
-have it silently discarded.
+**Expected budget** (to compare the measurement against, not a measurement): VAD end-of-turn
+`min_delay` 0.5 s, graph step + SQLite write about 5–15 ms, then Gemini Live time-to-first-audio.
+If p50 is over 1.2 s, the first knob is `endpointing.min_delay` (0.5 → 0.3 s), at the cost of
+cutting in on candidates who pause mid-sentence.
 
----
+## Avatar: why TalkingHead instead of Simli
 
-## Design decisions worth defending in the viva
+The August build used Simli, a hosted 2D service that lip-syncs a single photo. It looked flat,
+it consumed trial credits, and it added a network hop between the voice and the face.
+TalkingHead (three.js, MIT) renders a rigged 3D human in the browser, with blinking, idle head
+movement, eye contact, moods and hand gestures. **HeadAudio** turns the agent's WebRTC audio
+into Oculus visemes in an AudioWorklet, so there are no text timestamps and no vendor. The audio
+plays through a 90 ms delay that matches HeadAudio's analysis latency, which keeps the lips in
+sync. The agent sends non-verbal cues over the data channel: wave at the greeting, eye contact
+on questions, a nod when the candidate finishes. Cues never reveal a judgement.
+Checked in headless Chromium: the avatar loads (about 3–7 s on first visit) and visemes reach
+0.65 from a live audio track.
 
-1. **LiveKit over a hand-rolled realtime transport.** A standalone
-   Gemini Live WebSocket client hit reliability issues (spurious
-   interruption events, unexplained connection drops) that would have
-   consumed disproportionate hackathon time to harden. LiveKit is a
-   purpose-built realtime transport/session layer; Gemini remains the
-   model.
+## Guardrails
 
-2. **HITL as control-plane state, not graph nodes.** Pause/resume/
-   skip/override/terminate read or write `InterviewState` fields
-   directly via `aupdate_state`, rather than being LangGraph nodes.
-   The graph already pauses naturally at the `receive_answer`
-   `interrupt()`; HITL actions are things that happen *while* the
-   graph sits at that pause point. This keeps the graph's structure
-   identical to the pre-HITL version and avoids fighting LangGraph's
-   interrupt/resume semantics with parallel control edges.
+- **(a) Banned questions** (`src/guardrails/banned_questions.py`): regexes for 8 categories,
+  written to target questions *about the candidate* (so "health check endpoint" and "cache age"
+  pass). They are applied at five points: planner output, recruiter edits, recruiter live
+  injection, every graph directive before it is spoken, and (after the fact) the agent's actual
+  speech, which is flagged into `guardrail_flags`. Tests: `tests/test_guardrails.py`, plus graph
+  tests showing that a banned plan question and an injected "How old are you?" are never spoken.
+- **(b) No score without a quote** (`src/guardrails/evidence_check.py`): a quote must appear in
+  a *candidate* turn. Matching ignores case and punctuation, needs at least 4 words, and accepts
+  `...`-joined fragments if they appear in order. Rejected scores get one LLM retry; whatever is
+  still unquoted is dropped and flagged. The MCP `save_score` tool applies the same rule to
+  humans.
 
-3. **One coarse-grained lock per interview, not per-field locking.**
-   `state_lock` in `agent.py` serializes every writer for a given
-   thread: graph advancement, background evidence analysis, and
-   in-process HITL actions. Conservative, but a live interview is
-   fundamentally sequential and HITL actions are rare/human-triggered,
-   so real contention is negligible — not worth per-field optimistic
-   locking.
+## Scoring and evals
 
-4. **Skip is a real (flagged) answer, not a graph bypass.** A skip
-   resumes the `receive_answer` interrupt with a sentinel that becomes
-   `AnswerRecord(skipped=True)`, so skips are auditable in the
-   transcript, and both routers explicitly check `.skipped` before
-   applying follow-up logic.
+The LLM scorer (`prompts/scorer_v1.txt`) scores each competency with a quote. **The
+recommendation is computed in code**: confidence-weighted mean, hire ≥ 3.8, no_hire < 2.8.
+A deterministic baseline scorer is the offline fallback and the eval control. Eval results for
+the 5 personas are in [evals/results.md](evals/results.md). The baseline passes
+Strong > Average > Weak, Bluffer < Average and Nervous ≈ Strong, after three documented
+iterations. It still scores Average as no_hire instead of borderline, and that failure is
+reported rather than tuned away. The LLM scorer has not been run on the personas yet.
 
-5. **External HITL via a separate process + polling, not a shared
-   in-memory channel.** LiveKit gives no push channel into a running
-   agent process from outside. Since `HITLController` only ever
-   touches durable SQLite state, a second FastAPI process can safely
-   issue control actions against the same checkpoint file without any
-   shared in-process state — SQLite is the coordination point. The
-   running agent polls for actions it didn't originate itself (every
-   ~3s) so an external terminate/pause/skip is still noticed promptly
-   even while the interview is silently waiting on a candidate's turn.
-   Skip is additionally guarded against racing a real candidate answer
-   arriving at the same instant.
+## Known limitations
 
-6. **Approval gate kept separate from runtime HITL.** The brief's
-   "recruiter must approve/edit/reject before the interview starts" is
-   a different mechanism from "recruiter can pause/skip/terminate a
-   running interview" — modeling them as one system would conflate a
-   one-time go/no-go gate with an ongoing control channel. They're
-   implemented as independent modules (`plan_approval.py` vs.
-   `hitl.py`) that don't share code, only the same underlying
-   `InterviewPlan`/`QuestionRecord` schema types.
+- **No live end-to-end run of this version yet.** Everything except the call itself is covered
+  by 90 offline tests and a headless-browser avatar check. Latency, real barge-in timing and
+  Gemini's adherence to directives must be confirmed in the recorded interview.
+- **Gemini input transcription and code-switching:** Urdu-English speech has come back in
+  Devanagari script (first live call log). The graph and scorer then see text the candidate
+  wouldn't recognise, and quotes from those turns are hard to verify.
+- **Directive adherence is not guaranteed.** The voice model phrases each question itself, and
+  could reword a repo name or add a sentence. Mitigations: exact-name rules in the prompt, the
+  after-the-fact guardrail check on spoken text, and the transcript recording what was *actually*
+  said. Nothing blocks a bad utterance *before* it is spoken (that would need TTS-side filtering).
+- **The answer assessor is a feature count.** It judges specificity, not correctness: a
+  specific but wrong answer reads as strong for routing purposes. The final score comes from
+  the LLM scorer, which judges correctness.
+- **GitHub evidence is shallow by design:** 5 repos × 3 files × 2,500 characters. A candidate
+  whose best work is deep in a monorepo may get questions about the wrong file. Private repos
+  are invisible.
+- **Address redaction:** phones and national IDs are redacted by pattern; street addresses are
+  free text and are not.
+- **Single-machine state:** SQLite plus files under `output/`. Two agent workers on different
+  machines would not share checkpoints. Postgres would fix this, but it isn't needed at this scale.
+- **The browser recording** captures the avatar canvas and both voices, but not the candidate's
+  camera. Use OBS for the full-screen raw recording the brief asks for.
 
----
+## Decisions worth defending
 
-## Known limitations (stated honestly)
-
-1. **In-process HITL mirror can go briefly stale.** `agent.py` keeps
-   an in-process `hitl_mirror["paused"]` cache for fast synchronous
-   checks in its LiveKit event handler. Actions from `hitl_api.py`
-   update durable state immediately, but the mirror only catches up on
-   the next poll tick (~3s) or the next local HITL call — not
-   instantaneous.
-2. **Pause does not buffer a mid-flight transcript.** A candidate
-   answer arriving in the window between pause taking effect and
-   resume is dropped, not queued for replay.
-3. **`route_immediate`'s minimum-answer-length heuristic is defined
-   but unused** — a pre-existing gap, not fixed as part of any phase
-   so far.
-4. **Thread-ID fallback (candidate name + role hash) can collide** for
-   two interviews of the same candidate/role on the same day, if
-   neither job metadata nor a stable room name is available.
-5. **Candidate microphone audio intermittently stops reaching the
-   agent** after the first question in some live sessions (no further
-   `user_input_transcribed` events). Confirmed the agent's own speech
-   and LiveKit/room/process are unaffected, so this is suspected to be
-   browser-side (mic permission or track-publish issue in
-   `web/index.html`) — not yet root-caused. Deferred; needs a browser
-   DevTools console check on a fresh join.
-6. **SQLite/recovery has only been validated for the basic reconnect
-   path**, not exhaustively for every disconnect timing / concurrent
-   writer scenario.
-7. **`langgraph-checkpoint-sqlite`'s exact API surface** (the optional
-   `.setup()` call in `checkpointer.py`) was written without being
-   able to verify it against the installed package version at the
-   time; confirmed working in practice via live testing since, but
-   worth being aware of if the package is ever upgraded.
-8. **GitHub grounding validator has not yet been exercised inside a
-   real live interview** — it currently runs only as part of the
-   offline prep pipeline, verifying the *plan*, not that the spoken
-   questions during a live call actually referenced the cited code
-   correctly. That's part of the still-pending Phase 5 live behavior
-   validation pass.
-
----
-
-## Repository layout
-
-```
-AI_Video_Interviewer/
-├── inputs/                       jd.<ext>, resume.<ext>
-├── output/                       jd.json, resume.json, github.json,
-│                                  gap_analysis.json, interview_plan.json,
-│                                  interview_plan_approval.json,
-│                                  interview_checkpoints.sqlite
-├── web/index.html                browser client
-├── scripts/
-│   ├── run_prep_pipeline.py      JD/resume -> ... -> interview_plan.json
-│   └── approve_plan.py           recruiter approval gate CLI
-├── src/
-│   ├── token_server.py           mints LiveKit room-scoped JWTs
-│   ├── realtime/agent.py         LiveKit Agent — live interview loop
-│   ├── ingestion/                document_parser, structured_extractor,
-│   │                             github, gap_analysis
-│   └── interview/
-│       ├── schemas.py            QuestionRecord, AnswerRecord, InterviewPlan,
-│       │                         EvidenceRecord, HITL*, PlanApproval*
-│       ├── state.py              InterviewState
-│       ├── question_planner.py
-│       ├── answer_analysis.py
-│       ├── graph.py / nodes.py / router.py
-│       ├── checkpointer.py       AsyncSqliteSaver wrapper (realtime path only)
-│       ├── hitl.py               HITLController (runtime control-plane)
-│       ├── hitl_api.py           external FastAPI control surface (Phase 3)
-│       └── plan_approval.py      pre-interview approval gate (Phase 2)
-├── prompts/                      *_v1.txt + ITERATION_NOTES.md
-└── tests/
-```
-
----
-
-## Next planned work
-
-Visible AI avatar → GitHub-grounding proof → guardrails → scoring/
-scorecard/PDF → MCP server → 5-persona evaluation → prompt v1→v2 docs →
-final submission package. See the project plan for the full phase
-breakdown.
+1. **LiveKit over a hand-rolled Gemini WebSocket.** The August prototype hit `1011` errors and
+   keepalive drops on continuous mic streaming. LiveKit provides WebRTC, VAD, interruption
+   handling and agent dispatch.
+2. **Graph decides, model speaks.** Content and control live in typed, tested Python. The LLM
+   only phrases the next line. That is what makes the follow-up cap, grounding and banned-topic
+   rules provable.
+3. **Deterministic assessor on the hot path, LLM for the final judgement.** This keeps
+   adaptivity within the latency budget without asking a fast heuristic to make the hiring decision.
+4. **Recommendation thresholds in code.** They are auditable and stable across prompt versions.
+   The LLM supplies evidence and reasoning only.
+5. **Recruiter controls over LiveKit data, not a polling API.** The August version polled
+   SQLite every 3 s from a separate process for pause/skip. The live-join recruiter is now a
+   hidden participant whose inject / pause / end messages arrive instantly, and whose injected
+   questions go through the guardrail like everything else.

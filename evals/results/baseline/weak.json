@@ -1,0 +1,52 @@
+{
+  "candidate_name": "Sam Rivera",
+  "role": "Junior AI Engineer",
+  "interview_date": "2026-11-28",
+  "duration_seconds": 170,
+  "competencies": [
+    {
+      "name": "Shipping ability",
+      "score": 1,
+      "confidence": 0.65,
+      "evidence_quote": "It's a bot for documents.",
+      "reasoning": "Feature-based: q1: words=8, numbers=0, tech_terms=0, identifiers=0, reasoning=0, ownership=0"
+    },
+    {
+      "name": "Technical depth",
+      "score": 2,
+      "confidence": 0.58,
+      "evidence_quote": "I think bigger is better because there is more information.",
+      "reasoning": "Feature-based: q2: words=15, numbers=0, tech_terms=1, identifiers=0, reasoning=1, ownership=0"
+    },
+    {
+      "name": "Problem decomposition",
+      "score": 1,
+      "confidence": 0.5,
+      "evidence_quote": "You make an API and then users can use it.",
+      "reasoning": "Feature-based: q3: words=10, numbers=0, tech_terms=1, identifiers=0, reasoning=0, ownership=0"
+    },
+    {
+      "name": "Debugging",
+      "score": 1,
+      "confidence": 0.65,
+      "evidence_quote": "There was a bug and I fixed it.",
+      "reasoning": "Feature-based: q5: words=8, numbers=0, tech_terms=0, identifiers=0, reasoning=0, ownership=1"
+    },
+    {
+      "name": "Communication",
+      "score": 1,
+      "confidence": 0.5,
+      "evidence_quote": "Embeddings are like the database where the AI stores the documents.",
+      "reasoning": "Feature-based: q8: words=11, numbers=0, tech_terms=2, identifiers=0, reasoning=0, ownership=0"
+    }
+  ],
+  "overall_score": 1.2,
+  "recommendation": "no_hire",
+  "recommendation_reasoning": "Deterministic baseline (no LLM). Confidence-weighted overall 1.20/5 across 5 evidenced competencies (hire >= 3.8, no_hire < 2.8).",
+  "strengths": [],
+  "concerns": [],
+  "guardrail_flags": [],
+  "github_grounded_questions_asked": 3,
+  "confidence": 0.58,
+  "scorer": "baseline:answer_assessor"
+}
