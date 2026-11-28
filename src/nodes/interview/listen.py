@@ -3,7 +3,7 @@
 Resumed by the realtime layer with a CandidateEvent:
   answer   - final transcript of the candidate's turn
   silence  - SILENCE_TIMEOUT_S passed with no speech (recovery path)
-  skip/end - recruiter controls
+  end      - recruiter ended the call (live-join)
 Also carries ``interrupted_agent`` (barge-in happened during the previous agent
 turn) and any questions a live-joined recruiter injected.
 """

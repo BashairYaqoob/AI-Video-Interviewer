@@ -82,7 +82,7 @@ class Directive(BaseModel):
 class CandidateEvent(BaseModel):
     """Resume payload for the ``listen`` interrupt."""
 
-    kind: Literal["answer", "silence", "skip", "end"] = "answer"
+    kind: Literal["answer", "silence", "end"] = "answer"
     text: str = ""
     timestamp_ms: int = 0
     interrupted_agent: bool = False

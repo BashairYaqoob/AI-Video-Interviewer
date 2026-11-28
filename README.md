@@ -1,84 +1,106 @@
-# AI Video Interviewer
+# FirstRound: AI Video Interviewer
 
-An AI-powered live video interviewer that conducts evidence-grounded
-technical interviews using a candidate's job description, resume, and
-GitHub projects — producing a defensible, evidence-backed hiring
-scorecard.
+An AI that joins a live video call as a 3D interviewer and runs a real first-round
+technical interview. Its questions come from the candidate's resume, the job description
+and **the candidate's actual GitHub code**. It ends with a hiring scorecard where every
+score is backed by a quote from the transcript.
 
-Full architecture, design decisions, and known limitations live in
-[ARCHITECTURE.md](./ARCHITECTURE.md). This file is a quick orientation
-and run guide.
+- **Prep (LangGraph):** parses the JD and resume, reads real source files and commits
+  over the GitHub API, and plans 12 questions (≥3 verified against real code). It then
+  **pauses** until a recruiter approves, edits or rejects the plan.
+- **Live call (LiveKit + Gemini Live + TalkingHead):** the AI greets the candidate by name,
+  says it is an AI, and interviews for 8–12 min. It probes shallow answers (max 2 follow-ups
+  per topic), raises difficulty after strong ones, asks "walk me through that commit" when an
+  answer sounds bluffed, and recovers from silence or "can you repeat that?". It stops talking
+  the moment the candidate interrupts, and resumes where it left off if the call drops.
+- **Scoring:** 1–5 per competency, each with a verbatim evidence quote. A score without a
+  quote is rejected. Output: hire / borderline / no_hire with confidence, `scorecard.json`,
+  `transcript.json` and `report.pdf`. An MCP server lets a recruiter query all of it from
+  Claude Desktop.
 
-## Status
+Architecture, state, latency and limitations: [ARCHITECTURE.md](ARCHITECTURE.md) ·
+graph diagrams: [docs/graph.md](docs/graph.md) · evals: [evals/results.md](evals/results.md) ·
+prompt history: [prompts/ITERATION_NOTES.md](prompts/ITERATION_NOTES.md)
 
-Hackathon build in progress. Live voice interview loop (LiveKit +
-Gemini Realtime + LangGraph), persistence, HITL controls, plan
-approval gate, and a visible AI avatar (Simli) are all working
-end-to-end. GitHub grounding, guardrails, scoring/scorecard, MCP
-server, and evaluations are in progress — see ARCHITECTURE.md's status
-table for the current breakdown.
+## Run it (4 steps)
 
-## Quick start
+Needs Python 3.11+, a free [Gemini API key](https://aistudio.google.com/apikey) and a free
+[LiveKit Cloud](https://cloud.livekit.io) project. A GitHub token is optional but recommended.
 
-Prep pipeline (run once per candidate, before any live interview):
+**1. Install**
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                                     # then fill in the keys
+```
+
+**2. Start the web server and the agent** (two terminals)
+```bash
+uvicorn src.realtime.transport:app --port 8000
+```
+```bash
+python -m src.realtime.agent dev
+```
+
+**3. Prepare and approve the interview.** Open <http://127.0.0.1:8000/recruiter>, upload the
+resume (the JD defaults to `inputs/jd.txt`) and review the 12 questions. Approve, edit, or
+reject with a note. The CLI does the same: `python scripts/run_prep.py`.
+
+**4. Interview.** Send the candidate link shown in the console
+(`http://127.0.0.1:8000/?interview=<id>`). When the call ends, the scorecard and
+`report.pdf` appear in the console and in `output/`.
+
+Offline checks (no keys needed): `pytest` (90 tests) and `python evals/run_evals.py`.
+
+## MCP server (Claude Desktop)
+
+Add this to `claude_desktop_config.json` (Settings → Developer → Edit config), using absolute paths:
+
+```json
+{
+  "mcpServers": {
+    "firstround": {
+      "command": "/ABSOLUTE/PATH/TO/AI-Video-Interviewer/.venv/bin/python",
+      "args": ["/ABSOLUTE/PATH/TO/AI-Video-Interviewer/mcp_server/server.py"]
+    }
+  }
+}
+```
+
+Tools: `list_interviews`, `get_candidate`, `get_question_plan`, `get_transcript`,
+`get_scorecard`, `save_score` (guarded: needs a verbatim candidate quote), `score_interview`,
+`compare_candidates`. Try asking Claude: *"List my interviews and show the evidence behind
+Sam's Debugging score."*
+
+## Repository layout
 
 ```
-..venv\Scripts\python.exe scripts\run_prep_pipeline.py
-..venv\Scripts\python.exe scripts\approve_plan.py
+src/
+  graph.py              both LangGraph graphs: nodes, conditional edges (routers), checkpointer wiring
+  state.py              typed state (PrepState, InterviewState)
+  schemas.py            §6 output schemas (question_plan / transcript / scorecard) + all artifacts
+  nodes/prep/           one file per prep node (parse_jd … recruiter_review … finalize_plan)
+  nodes/interview/      one file per interview node (intro, resume_probe, jd_fit, github_deepdive, …)
+  agents/               github_agent, resume_parser, jd_parser, question_planner, plan_validator,
+                        answer_assessor, scorer, report
+  realtime/             agent (LiveKit worker), transport (web server), avatar, barge_in,
+                        driver (events -> graph), transcript_recorder
+  guardrails/           banned_questions, evidence_check
+mcp_server/server.py    MCP server (stdio)
+prompts/                every prompt, versioned, + ITERATION_NOTES.md
+evals/                  personas/, run_evals.py, results.md
+web/                    candidate call page + recruiter console (TalkingHead avatar)
+inputs/                 jd.txt, resume.pdf
+output/                 prep/*.json, transcript.json, scorecard.json, report.pdf (+ interviews/ archive)
 ```
 
-This parses `inputs/jd.<ext>` + `inputs/resume.<ext>`, collects GitHub
-evidence, runs gap analysis, generates and validates the question
-plan, and gates it behind recruiter approval.
+## Credits and reuse
 
-## Live interview (three terminals):
-Terminal 1: python -m src.realtime.agent dev
-Terminal 2: python -m uvicorn src.token_server:app --reload --port 8000
-Terminal 3: python -m uvicorn src.interview.hitl_api:app --reload --port 8001
-
-#### Browser: 
-http://127.0.0.1:8000/
-
-Open the client at `http://127.0.0.1:8000/`, not a Live Server port —
-same-origin with the token server avoids a CORS/reload issue documented
-in ARCHITECTURE.md.
-
-## Tests
-python -m pytest -v
-
-
-## Environment
-
-See `.env.example` for required variables: Gemini API, LiveKit Cloud,
-Simli (avatar), and an optional `GITHUB_TOKEN` (raises the GitHub API
-rate limit from 60 to 5000 req/hr — recommended, since GitHub grounding
-now fetches real source files per repo, not just README metadata).
-
-## Project structure
-
-See ARCHITECTURE.md's repository layout section — it's kept in sync
-with the actual codebase, this file isn't.
-
-AI_Video_Interviewer/
-│
-├── .env
-├── .env.example
-├── .gitignore
-├── Readme.md
-├── Architecture.md
-├── requirements.txt
-│
-├── src/
-│   ├── test_gemini.py
-│   ├── test_gemini_live.py
-│   ├── test_gemini_live_text.py
-│   │
-│   └── realtime/
-│       └── agent.py
-│
-├── inputs/
-├── output/
-├── prompts/
-├── evals/
-├── mcp_server/
-└── tests/
+- [TalkingHead](https://github.com/met4citizen/TalkingHead) and
+  [HeadAudio](https://github.com/met4citizen/HeadAudio) by Mika Suominen (MIT): 3D avatar and
+  audio-driven lip-sync, loaded from jsDelivr. Default avatar `brunette.glb` is from the
+  TalkingHead repo (Ready Player Me, CC BY-NC 4.0, non-commercial use). Set `AVATAR_URL` to use your own.
+- [LiveKit Agents](https://github.com/livekit/agents) (Apache-2.0), [LangGraph](https://github.com/langchain-ai/langgraph) (MIT),
+  [FastMCP](https://github.com/jlowin/fastmcp) (Apache-2.0), [fpdf2](https://github.com/py-pdf/fpdf2) (LGPL).
+- AI assistance (Claude) was used while building this; every design decision is explained in
+  ARCHITECTURE.md.

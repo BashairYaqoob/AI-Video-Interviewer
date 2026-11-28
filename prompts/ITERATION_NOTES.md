@@ -1,17 +1,144 @@
-# Prompt Iteration Notes
+# Prompt iteration notes
 
-This file tracks meaningful failures found in prompt versions and the
-concrete change that fixed them, per hackathon requirement #12.
+Every prompt is its own versioned file. A new version is created only when an
+observed failure calls for it, and older versions stay in place for
+comparison. Each entry links the evidence: real model output kept in
+`docs/evidence/` or a real eval run in `evals/results.md`. Where a prompt has
+**not** yet been tested against real output, the entry says so.
 
-Format for each entry:
-- Prompt file + version
-- What went wrong (a real observed failure, not hypothetical)
-- Diagnosis
-- What changed in the next version
-- Result after the fix
+| Prompt | Current | Used by |
+|---|---|---|
+| `jd_extraction_v1.txt` | v1 | `src/agents/jd_parser.py` |
+| `resume_extraction_v2.txt` | v2 | `src/agents/resume_parser.py` |
+| `question_planner_v3.txt` | v3 | `src/agents/question_planner.py` |
+| `interviewer_system_v2.txt` | v2 | `src/realtime/agent.py` (Gemini Live system prompt) |
+| `scorer_v1.txt` | v1 | `src/agents/scorer.py` (LLMScorer) |
+| `retired/answer_analysis_v1.txt` | retired | replaced by the deterministic answer assessor |
 
-## jd_extraction_v1.txt
-(no issues found yet — add notes here if/when v2 becomes necessary)
+---
 
-## resume_extraction_v1.txt
-(no issues found yet — add notes here if/when v2 becomes necessary)
+## interviewer_system: v1 -> v2
+
+**v1** (`interviewer_system_v1.txt`, first live call on 2026-08-14) was a
+static persona: "You are an AI job interviewer… introduce yourself… conduct a
+professional job interview."
+
+**What went wrong.** Log: `docs/evidence/2026-08-14_first_live_call_log.md`.
+- **Generic, ungrounded questions.** With no plan, the model asked "could you
+  provide a brief overview of your professional background and tell me why
+  you are interested in this position?" It never referenced the resume, the
+  JD or any repository.
+- **It followed the candidate instead of the role.** A mis-transcribed answer
+  mentioned "frontend developer", so for the rest of the call it asked about
+  frontend development for a Junior AI Engineer interview.
+- **Praise inflation.** "That's a great foundation." "Managing both sides is
+  impressive." Shallow answers ("Yes I do have a certain experiences") got
+  praise and a new topic, not a probe.
+
+**Diagnosis.** One prompt cannot be both the interviewer's voice and its
+plan. The model chose topics itself, so nothing could guarantee grounding,
+follow-up caps or time management.
+
+**v2 fix** (`interviewer_system_v2.txt`). The prompt now only controls
+*delivery*: one question per turn, keep repo/file/commit names exactly as
+given, no praise for every answer, no verdicts, no invented company facts,
+and an explicit banned-topic list. *Content* comes from the LangGraph graph:
+each turn the model gets a directive (`render_instructions` in
+`src/realtime/driver.py`), and `on_user_turn_completed` raises `StopResponse`
+so it cannot free-run. An intermediate inline version (August, commit
+`336672f`) already said "you will be given the exact question"; v2 makes that
+the only mode and adds the rules above.
+
+**Still open.** Code-switched Urdu-English speech was transcribed in
+Devanagari script in that call (Gemini input transcription). The scorer
+reads those turns, so quotes from them are hard to verify. See
+ARCHITECTURE.md, limitations.
+
+---
+
+## resume_extraction: v1 -> v2
+
+**What went wrong.** On the real resume (`inputs/resume.pdf`), v1's output is
+in `docs/evidence/2026-08-14_resume_extraction_v1_output.json`:
+- **Invented experience.** The resume has no employment history, but v1
+  listed the headline "Junior AI / Software Engineer Candidate" as an
+  `experience` *role*, so downstream code believed the candidate held that job.
+- **Claims were not traceable.** Each claim's `evidence` was just a repo name
+  (`"evidence": "Whatsapp-Langchain-Bot"`), not the resume text it came from.
+  So "probe a resume claim" could not show the candidate their own words, and
+  nothing stopped an invented claim.
+
+**v2 fix.**
+- A separate `headline` field, and "Do NOT list projects here" for experience.
+- Each claim's `source_line` must be copied character for character, and
+  `repair_resume()` deletes any claim whose line is not actually in the
+  resume. Test: `test_resume_claims_not_in_the_pdf_are_dropped`.
+- PDF hyperlink targets are now extracted too, so a "GitHub" label that only
+  links to the profile still yields the username.
+
+**Not yet verified:** v2 has not been re-run on the real resume in this
+checkout, because the sandbox had no Gemini key. Re-run `scripts/run_prep.py`
+and check `output/prep/resume.json`.
+
+---
+
+## question_planner: v1 -> v2 -> v3
+
+**v1 failure** (real output from 2026-08-14:
+`docs/evidence/2026-08-14_question_plan_v1_output.json`):
+- 7 questions instead of the 12 the brief requires.
+- **0 of 7 cite a file or commit.** The evidence held only README excerpts,
+  and the questions paraphrase them ("you designed a shared FastAPI backend
+  serving Vapi and Uplift AI voice agents…"). Anyone who skimmed the README
+  could answer these, so they prove nothing about the candidate's code.
+- Labels were unreliable. Only 2 questions were typed `github`, but 5 of 7
+  named a repository.
+- Several questions were multi-part ("design state schemas, conditional
+  edges, and cyclical l…"), which is hard to follow by voice.
+
+**v2** (your August change): fetch real source files, require a verbatim
+`cited_snippet`, and check it deterministically
+(`github_grounding.py`, now `src/agents/plan_validator.py`). The repo history
+contains no v2 output, so its real-world behaviour is unknown.
+
+**v3** (`question_planner_v3.txt`). These changes come from the brief and the
+validator design, **not** from an observed v2 failure:
+- Exactly 12 questions with the brief's mix (3 resume, 3 jd, ≥4 github,
+  2 scenario) and the §6 fields `source`, `source_reference` and
+  `follow_up_triggers`.
+- Commit questions (`repo@sha`) are a second form of grounding, checked
+  against fetched commits.
+- Question text must name the repo or file, so the candidate *hears* the
+  grounding. The validator enforces this.
+- Spoken style: one question, under 40 words.
+- A FEEDBACK section: when validation fails, the prep graph loops back with
+  the validator's exact failure reasons. When the recruiter rejects, the
+  feedback is their note. Tests: `test_failed_grounding_retries_planner_with_validator_feedback`,
+  `test_reject_regenerates_with_recruiter_note`.
+
+---
+
+## scorer: v1 only (pending a real run)
+
+`scorer_v1.txt` was written with the persona traps in mind (fluency is not
+evidence; hesitation is not weakness; judge what survives probing). It **has
+not been run** against the personas in this checkout (no API key in the
+sandbox). Run `python evals/run_evals.py --scorer llm` and record here what
+it gets wrong before writing v2.
+
+The deterministic **baseline** scorer went through three real iterations,
+with numbers in `evals/analysis_notes.md`. That is code, not a prompt, but it
+is the clearest diagnosed-failure-and-fix in the project. v1 ranked the
+Bluffer above Average because technical vocabulary counted as evidence.
+
+---
+
+## answer_analysis_v1: retired
+
+v1 ran a Gemini call after every answer to decide whether to follow up. Your
+own August notes (`backup: working version before latency refactor`, then
+`route_immediate`) moved it off the critical path because it added a full
+LLM round-trip to every turn. That also disconnected adaptive follow-up:
+the live router only ever advanced. It is now replaced by a deterministic
+assessor (`src/agents/answer_assessor.py`, under 1 ms), so follow-ups,
+difficulty and bluff checks work live without adding latency.
