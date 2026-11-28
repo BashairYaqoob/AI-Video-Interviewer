@@ -1,0 +1,246 @@
+{
+  "persona": "average",
+  "expected": "borderline",
+  "expected_rank": 3,
+  "behaviour": "Correct but generic. Knows concepts, thin on specifics.",
+  "transcript": {
+    "turns": [
+      {
+        "speaker": "agent",
+        "text": "Hi Sam, thanks for joining. I'm an AI interviewer for the Junior AI Engineer role at Northwind Labs. This call is recorded for the hiring team and takes about ten minutes. Is that okay, and are you ready?",
+        "timestamp_ms": 0,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "Yes, I'm ready.",
+        "timestamp_ms": 13740,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "Walk me through doc-qa-bot end to end: what problem it solves and how it's built.",
+        "timestamp_ms": 15900,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "It's a chatbot that answers questions from PDFs. It uses LangChain and a vector database, and FastAPI for the backend. You upload documents and then ask questions about them.",
+        "timestamp_ms": 22050,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "Which part of that did you personally build or decide?",
+        "timestamp_ms": 35130,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I built most of it myself, the ingestion and the API. The frontend was a simple Streamlit page.",
+        "timestamp_ms": 39630,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you explain embeddings to a product manager with no ML background?",
+        "timestamp_ms": 48090,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Embeddings are vectors that represent the meaning of text, so similar texts have similar vectors, and you can compare them with cosine similarity to find related content.",
+        "timestamp_ms": 53580,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "agent",
+        "text": "How do you choose chunk size and overlap for RAG, and how do you know retrieval is actually good?",
+        "timestamp_ms": 65820,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Usually you pick a chunk size that is not too big and not too small, maybe around 500 to 1000 characters, with some overlap so context isn't lost. To check retrieval you can look at whether the retrieved chunks are relevant to the question.",
+        "timestamp_ms": 73290,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "Did you measure anything there? Sizes, latency, accuracy, anything concrete?",
+        "timestamp_ms": 92670,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Not formally, I mostly tested it manually with some questions and the answers looked good.",
+        "timestamp_ms": 97170,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you break down exposing a RAG pipeline as a REST API for about 50 concurrent users?",
+        "timestamp_ms": 104370,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I would use FastAPI with an endpoint that takes the question and returns the answer. For concurrent users you can use async and maybe deploy it with multiple workers.",
+        "timestamp_ms": 111510,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/ingest.py uses RecursiveCharacterTextSplitter with chunk_size=800 and chunk_overlap=120. Why those values?",
+        "timestamp_ms": 124590,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I think 800 is a common value that works well, and overlap helps so that sentences at the boundary aren't cut. It worked fine in my testing.",
+        "timestamp_ms": 129750,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Can you walk me through what app/ingest.py actually does, step by step, in your own code?",
+        "timestamp_ms": 141990,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "It loads the PDFs, splits them into chunks with the splitter, creates embeddings and stores them in Chroma.",
+        "timestamp_ms": 148470,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Your commit 4e1c9a2 in doc-qa-bot says 'fix duplicate chunks on re-ingest'. What was the bug and how did you find it?",
+        "timestamp_ms": 156930,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "candidate",
+        "text": "There were duplicate chunks when I ran ingestion twice, so I changed it to not add the same documents again. I think I used some kind of id for the chunks.",
+        "timestamp_ms": 165060,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/api.py returns a StreamingResponse from the /ask endpoint. Why stream the answer?",
+        "timestamp_ms": 178980,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Streaming makes the response feel faster because the user sees the answer as it is being generated instead of waiting for the whole thing.",
+        "timestamp_ms": 184800,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "agent",
+        "text": "Retrieval quality drops right after you add ten thousand new PDFs. How do you investigate?",
+        "timestamp_ms": 195780,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I would check if the new documents are good quality and maybe tune the chunk size or the number of retrieved chunks, and test again to see if it improves.",
+        "timestamp_ms": 201930,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "agent",
+        "text": "We're nearly at time. What questions do you have for me about the role?",
+        "timestamp_ms": 215430,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "What tech stack does the team use?",
+        "timestamp_ms": 221250,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "The role uses Python, LLM frameworks such as LangChain or LangGraph, and RAG. I don't have more detail on the exact stack; the hiring team can follow up. Anything else?",
+        "timestamp_ms": 225090,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "No, that's all, thank you.",
+        "timestamp_ms": 236190,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "That's all from me. Thank you Sam, I really appreciated the conversation. The hiring team will review it and get back to you with next steps. Goodbye!",
+        "timestamp_ms": 239190,
+        "node": "wrap_up",
+        "interrupted": false,
+        "question_id": ""
+      }
+    ],
+    "interview_id": "eval-average",
+    "candidate_name": "Sam Rivera",
+    "role": "Junior AI Engineer",
+    "guardrail_flags": []
+  }
+}

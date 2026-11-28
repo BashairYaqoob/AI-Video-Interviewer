@@ -1,0 +1,310 @@
+{
+  "persona": "weak",
+  "expected": "no_hire",
+  "expected_rank": 5,
+  "behaviour": "Vague throughout, cannot explain their own listed project, confuses basic terms",
+  "transcript": {
+    "turns": [
+      {
+        "speaker": "agent",
+        "text": "Hi Sam, thanks for joining. I'm an AI interviewer for the Junior AI Engineer role at Northwind Labs. This call is recorded for the hiring team and takes about ten minutes. Is that okay, and are you ready?",
+        "timestamp_ms": 0,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "Yeah okay.",
+        "timestamp_ms": 13740,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "Walk me through doc-qa-bot end to end: what problem it solves and how it's built.",
+        "timestamp_ms": 15480,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "It's a bot for documents. It uses AI.",
+        "timestamp_ms": 21630,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "Can you give me one specific example of that from something you built?",
+        "timestamp_ms": 25890,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Like you ask it something and it answers.",
+        "timestamp_ms": 31380,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "Which part of that did you personally build or decide?",
+        "timestamp_ms": 35640,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I did the main part, with a tutorial.",
+        "timestamp_ms": 40140,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you explain embeddings to a product manager with no ML background?",
+        "timestamp_ms": 44400,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Embeddings are like the database where the AI stores the documents.",
+        "timestamp_ms": 49890,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "agent",
+        "text": "How do you choose chunk size and overlap for RAG, and how do you know retrieval is actually good?",
+        "timestamp_ms": 55410,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Chunks are like the pieces. I think bigger is better because there is more information.",
+        "timestamp_ms": 62880,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "Did you measure anything there? Sizes, latency, accuracy, anything concrete?",
+        "timestamp_ms": 70080,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "No, I didn't measure.",
+        "timestamp_ms": 74580,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "What alternatives did you consider, and why did you go with that approach?",
+        "timestamp_ms": 77160,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I just used what the tutorial had.",
+        "timestamp_ms": 82650,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you break down exposing a RAG pipeline as a REST API for about 50 concurrent users?",
+        "timestamp_ms": 86490,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "candidate",
+        "text": "You make an API and then users can use it.",
+        "timestamp_ms": 93630,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "agent",
+        "text": "Can you give me one specific example of that from something you built?",
+        "timestamp_ms": 98730,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I'm not sure, maybe Flask.",
+        "timestamp_ms": 104220,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/ingest.py uses RecursiveCharacterTextSplitter with chunk_size=800 and chunk_overlap=120. Why those values?",
+        "timestamp_ms": 107220,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I don't remember, it was the default.",
+        "timestamp_ms": 112380,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Can you walk me through what app/ingest.py actually does, step by step, in your own code?",
+        "timestamp_ms": 116220,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "It ingests the files.",
+        "timestamp_ms": 122700,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Your commit 4e1c9a2 in doc-qa-bot says 'fix duplicate chunks on re-ingest'. What was the bug and how did you find it?",
+        "timestamp_ms": 125280,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "candidate",
+        "text": "There was a bug and I fixed it.",
+        "timestamp_ms": 133410,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "agent",
+        "text": "Can you give me one specific example of that from something you built?",
+        "timestamp_ms": 137670,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "candidate",
+        "text": "It was giving duplicates, I deleted the database.",
+        "timestamp_ms": 143160,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/api.py returns a StreamingResponse from the /ask endpoint. Why stream the answer?",
+        "timestamp_ms": 147420,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Streaming is when it uses the internet to send data.",
+        "timestamp_ms": 153240,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "agent",
+        "text": "Retrieval quality drops right after you add ten thousand new PDFs. How do you investigate?",
+        "timestamp_ms": 158340,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Maybe retrain the model with the new PDFs.",
+        "timestamp_ms": 164490,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "agent",
+        "text": "What alternatives did you consider, and why did you go with that approach?",
+        "timestamp_ms": 168750,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I don't know.",
+        "timestamp_ms": 174240,
+        "node": "follow_up",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "agent",
+        "text": "We're nearly at time. What questions do you have for me about the role?",
+        "timestamp_ms": 176400,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "No, no questions.",
+        "timestamp_ms": 182220,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "That's all from me. Thank you Sam, I really appreciated the conversation. The hiring team will review it and get back to you with next steps. Goodbye!",
+        "timestamp_ms": 184380,
+        "node": "wrap_up",
+        "interrupted": false,
+        "question_id": ""
+      }
+    ],
+    "interview_id": "eval-weak",
+    "candidate_name": "Sam Rivera",
+    "role": "Junior AI Engineer",
+    "guardrail_flags": []
+  }
+}

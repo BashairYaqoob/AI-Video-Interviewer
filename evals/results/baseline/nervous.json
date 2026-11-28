@@ -1,0 +1,58 @@
+{
+  "candidate_name": "Sam Rivera",
+  "role": "Junior AI Engineer",
+  "interview_date": "2026-11-28",
+  "duration_seconds": 333,
+  "competencies": [
+    {
+      "name": "Shipping ability",
+      "score": 4,
+      "confidence": 0.65,
+      "evidence_quote": "Sorry, and it retrieves the top 4 chunks and makes the LLM cite page numbers, because people didn't trust it without sources.",
+      "reasoning": "Feature-based: q1: words=55, numbers=2, tech_terms=6, identifiers=0, reasoning=1, ownership=1"
+    },
+    {
+      "name": "Technical depth",
+      "score": 5,
+      "confidence": 0.65,
+      "evidence_quote": "Uh, 800 with 120 overlap got 0.85, and 1200 got 0.72, because bigger chunks mixed two sections.",
+      "reasoning": "Feature-based: q2: words=60, numbers=11, tech_terms=4, identifiers=0, reasoning=3, ownership=3"
+    },
+    {
+      "name": "Problem decomposition",
+      "score": 4,
+      "confidence": 0.5,
+      "evidence_quote": "Sorry, the LLM call is the bottleneck, so I'd stream tokens and put a queue with a concurrency limit in front of the model.",
+      "reasoning": "Feature-based: q3: words=60, numbers=0, tech_terms=10, identifiers=0, reasoning=2, ownership=2"
+    },
+    {
+      "name": "Debugging",
+      "score": 4,
+      "confidence": 0.58,
+      "evidence_quote": "First I'd re-run the eval set to confirm the drop is real.",
+      "reasoning": "Feature-based: q7: words=65, numbers=0, tech_terms=3, identifiers=0, reasoning=3, ownership=3"
+    },
+    {
+      "name": "Communication",
+      "score": 1,
+      "confidence": 0.5,
+      "evidence_quote": "An embedding is, uh, a list of numbers for a sentence, so sentences that mean similar things end up close together.",
+      "reasoning": "Feature-based: q8: words=42, numbers=0, tech_terms=1, identifiers=0, reasoning=0, ownership=0"
+    }
+  ],
+  "overall_score": 3.7,
+  "recommendation": "borderline",
+  "recommendation_reasoning": "Deterministic baseline (no LLM). Confidence-weighted overall 3.70/5 across 5 evidenced competencies (hire >= 3.8, no_hire < 2.8).",
+  "strengths": [
+    "q1 (Shipping ability): specific, evidenced answer",
+    "q2 (Technical depth): specific, evidenced answer",
+    "q3 (Problem decomposition): specific, evidenced answer",
+    "q4 (Technical depth): specific, evidenced answer",
+    "q6 (Shipping ability): specific, evidenced answer"
+  ],
+  "concerns": [],
+  "guardrail_flags": [],
+  "github_grounded_questions_asked": 3,
+  "confidence": 0.58,
+  "scorer": "baseline:answer_assessor"
+}

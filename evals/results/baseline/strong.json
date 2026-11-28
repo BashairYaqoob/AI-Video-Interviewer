@@ -1,0 +1,58 @@
+{
+  "candidate_name": "Sam Rivera",
+  "role": "Junior AI Engineer",
+  "interview_date": "2026-11-28",
+  "duration_seconds": 311,
+  "competencies": [
+    {
+      "name": "Shipping ability",
+      "score": 4,
+      "confidence": 0.65,
+      "evidence_quote": "The answer chain retrieves the top 4 chunks and the LLM must cite page numbers, because people didn't trust answers without a source.",
+      "reasoning": "Feature-based: q1: words=65, numbers=3, tech_terms=6, identifiers=0, reasoning=1, ownership=1"
+    },
+    {
+      "name": "Technical depth",
+      "score": 5,
+      "confidence": 0.65,
+      "evidence_quote": "800 with 120 overlap got 0.85 versus 0.72 for 1200, because bigger chunks mixed two sections and diluted the embedding.",
+      "reasoning": "Feature-based: q2: words=72, numbers=11, tech_terms=5, identifiers=0, reasoning=2, ownership=2"
+    },
+    {
+      "name": "Problem decomposition",
+      "score": 5,
+      "confidence": 0.5,
+      "evidence_quote": "FastAPI with async endpoints, the vector store loaded once at startup instead of per request, and the LLM call is the bottleneck so I'd stream tokens and put a queue with a concurrency limit in front of the model to respect rate limits.",
+      "reasoning": "Feature-based: q3: words=74, numbers=1, tech_terms=10, identifiers=0, reasoning=4, ownership=3"
+    },
+    {
+      "name": "Debugging",
+      "score": 4,
+      "confidence": 0.65,
+      "evidence_quote": "I noticed the top 4 results had identical text, then counted the collection size before and after a re-ingest and it doubled.",
+      "reasoning": "Feature-based: q5: words=70, numbers=2, tech_terms=3, identifiers=0, reasoning=2, ownership=1"
+    },
+    {
+      "name": "Communication",
+      "score": 2,
+      "confidence": 0.5,
+      "evidence_quote": "I'd say an embedding turns a sentence into a list of numbers so that sentences with similar meaning end up close together, like placing books on a map where books about the same topic sit near each other.",
+      "reasoning": "Feature-based: q8: words=52, numbers=0, tech_terms=1, identifiers=0, reasoning=1, ownership=0"
+    }
+  ],
+  "overall_score": 4.05,
+  "recommendation": "hire",
+  "recommendation_reasoning": "Deterministic baseline (no LLM). Confidence-weighted overall 4.05/5 across 5 evidenced competencies (hire >= 3.8, no_hire < 2.8).",
+  "strengths": [
+    "q1 (Shipping ability): specific, evidenced answer",
+    "q2 (Technical depth): specific, evidenced answer",
+    "q3 (Problem decomposition): specific, evidenced answer",
+    "q4 (Technical depth): specific, evidenced answer",
+    "q5 (Debugging): specific, evidenced answer"
+  ],
+  "concerns": [],
+  "guardrail_flags": [],
+  "github_grounded_questions_asked": 3,
+  "confidence": 0.59,
+  "scorer": "baseline:answer_assessor"
+}

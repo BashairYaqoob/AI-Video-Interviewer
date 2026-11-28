@@ -1,0 +1,198 @@
+{
+  "persona": "strong",
+  "expected": "hire",
+  "expected_rank": 1,
+  "behaviour": "Specific, numbers and trade-offs, cites own code accurately, admits one real gap, asks a sharp question",
+  "transcript": {
+    "turns": [
+      {
+        "speaker": "agent",
+        "text": "Hi Sam, thanks for joining. I'm an AI interviewer for the Junior AI Engineer role at Northwind Labs. This call is recorded for the hiring team and takes about ten minutes. Is that okay, and are you ready?",
+        "timestamp_ms": 0,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "Yes, that's fine, I'm ready.",
+        "timestamp_ms": 13740,
+        "node": "intro",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "Walk me through doc-qa-bot end to end: what problem it solves and how it's built.",
+        "timestamp_ms": 16740,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "candidate",
+        "text": "doc-qa-bot answers questions over about 300 internal policy PDFs. I built the ingestion with pdfplumber and a recursive splitter, stored embeddings in Chroma, and served it with FastAPI. The answer chain retrieves the top 4 chunks and the LLM must cite page numbers, because people didn't trust answers without a source. Around 15 people in my university society used it for a semester.",
+        "timestamp_ms": 22890,
+        "node": "resume_probe",
+        "interrupted": false,
+        "question_id": "q1"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you explain embeddings to a product manager with no ML background?",
+        "timestamp_ms": 50250,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I'd say an embedding turns a sentence into a list of numbers so that sentences with similar meaning end up close together, like placing books on a map where books about the same topic sit near each other. Then search is just finding the nearest neighbours to your question on that map.",
+        "timestamp_ms": 55740,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q8"
+      },
+      {
+        "speaker": "agent",
+        "text": "How do you choose chunk size and overlap for RAG, and how do you know retrieval is actually good?",
+        "timestamp_ms": 78480,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I start from the document structure: policy PDFs have short sections, so I tried 500, 800 and 1200 characters. I built a small eval set of 40 questions with the page that answers each one and measured recall at 4. 800 with 120 overlap got 0.85 versus 0.72 for 1200, because bigger chunks mixed two sections and diluted the embedding. The trade-off is more chunks and slightly higher latency.",
+        "timestamp_ms": 85950,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q2"
+      },
+      {
+        "speaker": "agent",
+        "text": "How would you break down exposing a RAG pipeline as a REST API for about 50 concurrent users?",
+        "timestamp_ms": 115830,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "candidate",
+        "text": "I'd split it into ingestion as an offline job, a retrieval service, and the API layer. FastAPI with async endpoints, the vector store loaded once at startup instead of per request, and the LLM call is the bottleneck so I'd stream tokens and put a queue with a concurrency limit in front of the model to respect rate limits. For 50 users I'd load test with Locust before deciding whether I need more workers.",
+        "timestamp_ms": 122970,
+        "node": "jd_fit",
+        "interrupted": false,
+        "question_id": "q3"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/ingest.py uses RecursiveCharacterTextSplitter with chunk_size=800 and chunk_overlap=120. Why those values?",
+        "timestamp_ms": 154950,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "candidate",
+        "text": "In ingest.py the RecursiveCharacterTextSplitter with chunk_size 800 and chunk_overlap 120 came out of that 40-question eval. The 120 overlap is about 15 percent; I added it because answers were getting cut at section boundaries, so a definition and its exception ended up in different chunks. With overlap, recall went up and I accepted the roughly 15 percent more storage.",
+        "timestamp_ms": 160110,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q4"
+      },
+      {
+        "speaker": "agent",
+        "text": "Your commit 4e1c9a2 in doc-qa-bot says 'fix duplicate chunks on re-ingest'. What was the bug and how did you find it?",
+        "timestamp_ms": 185790,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Re-running ingest added the same PDF again, so the retriever returned three identical chunks and the answer repeated itself. I noticed the top 4 results had identical text, then counted the collection size before and after a re-ingest and it doubled. The fix in 4e1c9a2 was to hash each chunk's text plus file name into a deterministic id and upsert instead of add, so re-ingesting is idempotent.",
+        "timestamp_ms": 193920,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q5"
+      },
+      {
+        "speaker": "agent",
+        "text": "In doc-qa-bot, app/api.py returns a StreamingResponse from the /ask endpoint. Why stream the answer?",
+        "timestamp_ms": 222960,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "candidate",
+        "text": "Because the full answer takes about 6 to 8 seconds with citations, but the first token arrives in under a second. With StreamingResponse and server-sent events the user sees text immediately, which made people stop double-submitting. The downside is error handling: if the model fails halfway the client already has a 200 status, so I send an error event in the stream.",
+        "timestamp_ms": 228780,
+        "node": "github_deepdive",
+        "interrupted": false,
+        "question_id": "q6"
+      },
+      {
+        "speaker": "agent",
+        "text": "Retrieval quality drops right after you add ten thousand new PDFs. How do you investigate?",
+        "timestamp_ms": 255720,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "candidate",
+        "text": "First I'd re-run my eval set to confirm it's a real drop and not anecdotal. Then check whether the new PDFs were parsed properly, scanned PDFs give empty or garbage text, and whether duplicates crowd out good chunks. I'd look at which documents the bad answers retrieve. Honestly, I haven't used rerankers in production, but if the new documents are just noisy neighbours I'd try metadata filtering or a reranker and measure recall again.",
+        "timestamp_ms": 261870,
+        "node": "scenario",
+        "interrupted": false,
+        "question_id": "q7"
+      },
+      {
+        "speaker": "agent",
+        "text": "We're nearly at time. What questions do you have for me about the role?",
+        "timestamp_ms": 293850,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "What does the evaluation process look like for models you ship? Do you have an offline eval set, or is it mostly user feedback?",
+        "timestamp_ms": 299670,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "The role works on prototyping AI-powered applications with LLM frameworks and RAG. I don't have details on the team's weekly routine; the hiring team will follow up on that. Anything else?",
+        "timestamp_ms": 310650,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "candidate",
+        "text": "No, that's all, thank you.",
+        "timestamp_ms": 322080,
+        "node": "candidate_questions",
+        "interrupted": false,
+        "question_id": ""
+      },
+      {
+        "speaker": "agent",
+        "text": "That's all from me. Thank you Sam, I really appreciated the conversation. The hiring team will review it and get back to you with next steps. Goodbye!",
+        "timestamp_ms": 325080,
+        "node": "wrap_up",
+        "interrupted": false,
+        "question_id": ""
+      }
+    ],
+    "interview_id": "eval-strong",
+    "candidate_name": "Sam Rivera",
+    "role": "Junior AI Engineer",
+    "guardrail_flags": []
+  }
+}
