@@ -117,3 +117,25 @@ def test_run_evals_cli(tmp_path):
     result = subprocess.run([sys.executable, str(ROOT / "evals" / "run_evals.py")], capture_output=True, text=True, cwd=ROOT)
     assert result.returncode == 0, result.stderr
     assert "PASS  Bluffer lands below Average" in result.stdout
+
+
+def test_short_interview_and_filler_quotes_do_not_produce_a_verdict():
+    """Test call 3: 'Can I just grab a glass of water' was used as evidence for Technical depth (1/5)."""
+    from src.schemas import Turn
+    transcript = Transcript(candidate_name="B", role="R", turns=[
+        Turn(speaker="agent", text="Hi, ready?", timestamp_ms=0, node="intro"),
+        Turn(speaker="candidate", text="Can I just grab a glass of water for this?", timestamp_ms=4000, node="intro"),
+        Turn(speaker="agent", text="In MindHaven, how did the frontend talk to the backend?", timestamp_ms=9000,
+             node="resume_probe", question_id="q1"),
+        Turn(speaker="candidate", text="Yeah. I just recently built my cabin.", timestamp_ms=20000,
+             node="resume_probe", question_id="q1")])
+    out = ScorerOutput(competencies=[
+        CompetencyScoreDraft(name="Technical depth", score=1, confidence=0.2,
+                             evidence_quote="Can I just grab a glass of water for this?", reasoning="x"),
+        CompetencyScoreDraft(name="Shipping ability", score=1, confidence=0.5,
+                             evidence_quote="Yeah. I just recently built my cabin.", reasoning="x")])
+    card = LLMScorer(ScriptedLLM([out])).score(transcript, plan())
+    assert card.recommendation == "borderline"  # not no_hire: there is nothing to judge
+    assert [c.name for c in card.competencies] == ["Shipping ability"]
+    assert any("Not assessed" in c and "Technical depth" in c for c in card.concerns)
+    assert any(f.startswith("insufficient_evidence") for f in card.guardrail_flags)

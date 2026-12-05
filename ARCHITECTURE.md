@@ -222,6 +222,17 @@ Root cause and fix: see "Why not Gemini Live" under Realtime design. Also fixed:
 avatar spoke with a male voice (`TTS_VOICE` now follows `AVATAR_BODY`), and the casual
 cartoon-style default avatar was replaced with a business-dressed Avaturn model.
 
+### Test call 3 (2026-12-05): first run on the cascade pipeline
+
+The face, female voice and verbatim plan questions worked. `latency_report.py`: p50 1850 ms,
+p90 3417 ms over 6 turns (33% under 1.2 s), still above target. Three barge-ins in the first
+minute, one 3.8 s into the greeting: false interruptions from 0.4 s of any sound. Fixed: an
+interruption now needs 0.6 s *and* two recognised words (`INTERRUPT_MIN_*`). "MindHaven" was
+heard as "my cabin" because the STT keyterms only had the dashed repo name; distinctive name
+parts are now keyterms too. Each agent turn now stores a timing breakdown (`metrics`:
+end-of-turn wait, transcription delay, TTS first byte), so the next run shows where the 1.85 s goes.
+The scorer failure from this call is in prompts/ITERATION_NOTES.md (scorer v1 -> v2).
+
 ## Known limitations
 
 - **No live end-to-end run of this version yet.** Everything except the call itself is covered

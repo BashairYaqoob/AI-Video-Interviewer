@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 
 from livekit import agents, rtc
 from livekit.agents import Agent, AgentServer, AgentSession, inference
@@ -80,9 +81,13 @@ def keyterms_for(state: InterviewState) -> list[str]:
     """Names the STT would otherwise mishear ("MindHaven" -> "in 9", "Supabase" -> "super base")."""
     terms = [state.candidate_name, *(p.name for p in state.resume.projects), *state.resume.skills,
              *(r.name for r in state.github.repositories), "LangChain", "LangGraph", "RAG", "Supabase"]
-    clean = []
+    candidates = []
     for term in terms:
-        term = term.replace("-", " ").replace("_", " ").strip()
+        candidates.append(" ".join(re.split(r"[-_\s]+", term)).strip())
+        # distinctive single words: CamelCase or capitalised parts of a name ("MindHaven", "Baileys")
+        candidates += [w for w in re.split(r"[-_\s]+", term) if len(w) > 3 and any(c.isupper() for c in w[1:] or w[:1])]
+    clean = []
+    for term in candidates:
         if 2 < len(term) <= 40 and term.lower() not in {t.lower() for t in clean}:
             clean.append(term)
     return clean[:50]
@@ -137,8 +142,10 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             "endpointing": {"min_delay": config.ENDPOINTING_MIN_DELAY_S, "max_delay": 3.0},
             # resume_false_interruption makes LiveKit ask the LLM for a reply with NO directive after a
             # cough/noise (first real call: "Sorry, I interrupted. Please go ahead."). Off.
-            "interruption": {"enabled": True, "mode": "vad", "min_duration": 0.4,
-                             "resume_false_interruption": False},
+            # Test call 3: 3 barge-ins in the first minute, one 3.8 s into the greeting. 0.4 s of any sound
+            # (cough, keyboard, speaker bleed) interrupted the agent. Now the candidate must actually say words.
+            "interruption": {"enabled": True, "mode": "vad", "min_duration": config.INTERRUPT_MIN_DURATION_S,
+                             "min_words": config.INTERRUPT_MIN_WORDS, "resume_false_interruption": False},
             "preemptive_generation": {"enabled": False},
         },
         user_away_timeout=config.SILENCE_TIMEOUT_S,
@@ -148,6 +155,7 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     recorder = TranscriptRecorder(store, interview_id, initial.candidate_name, initial.role)
     cues = AvatarCues(ctx.room)
     done = asyncio.Event()
+    last_user_metrics: dict = {}
 
     async with async_sqlite_saver() as saver:
         graph = build_interview_graph(saver)
@@ -191,10 +199,20 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             if role == "user":
                 # Candidate turns are recorded by the driver, tagged with the question they answer.
                 tracker.on_user_message_metrics(metrics.get("stopped_speaking_at"))
+                last_user_metrics.clear()
+                last_user_metrics.update({k: round(metrics[k], 3) for k in ("end_of_turn_delay", "transcription_delay",
+                                                                            "on_user_turn_completed_delay") if k in metrics})
             elif role == "assistant":
                 tracker.on_agent_message(item.interrupted)
-                recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
-                             interrupted=item.interrupted, latency_ms=tracker.take_latency())
+                breakdown = {**last_user_metrics, **{k: round(metrics[k], 3) for k in ("tts_node_ttfb", "playback_latency")
+                                                     if k in metrics}}
+                last_user_metrics.clear()
+                turn = recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
+                                    interrupted=item.interrupted, latency_ms=tracker.take_latency())
+                if turn is not None and breakdown:
+                    turn.metrics = breakdown
+                    recorder.flush()
+                    logger.info("turn timing %s latency=%sms", breakdown, turn.latency_ms)
 
         @ctx.room.on("data_received")
         def _on_data(packet: rtc.DataPacket):

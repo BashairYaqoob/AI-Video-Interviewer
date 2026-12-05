@@ -205,6 +205,7 @@ class Turn(BaseModel):
     # extras
     question_id: str = ""
     latency_ms: Optional[int] = None  # agent turns: candidate-stop -> agent-start
+    metrics: dict = Field(default_factory=dict)  # LiveKit per-turn timings (s): end_of_turn_delay, transcription_delay, tts_node_ttfb
 
 
 class Transcript(BaseModel):

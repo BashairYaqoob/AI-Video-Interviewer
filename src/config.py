@@ -40,6 +40,9 @@ STT_MODEL = _env("STT_MODEL", "nova-3")
 # Silence (s) before the candidate's turn is considered finished. Lower = faster replies but more
 # mid-sentence cut-offs; the first real call at 0.5 s split answers into fragments.
 ENDPOINTING_MIN_DELAY_S = float(_env("ENDPOINTING_MIN_DELAY_S", "0.8"))
+# Barge-in: the candidate must speak this long AND the STT must hear this many words before the agent stops.
+INTERRUPT_MIN_DURATION_S = float(_env("INTERRUPT_MIN_DURATION_S", "0.6"))
+INTERRUPT_MIN_WORDS = int(_env("INTERRUPT_MIN_WORDS", "2"))
 GITHUB_TOKEN = _env("GITHUB_TOKEN", "")
 
 # --- Question plan -------------------------------------------------------
