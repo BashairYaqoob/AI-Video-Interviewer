@@ -24,7 +24,7 @@ export async function renderOverview(view, { mode }) {
     el("a", { class: "btn btn-primary btn-sm", href: "/recruiter/new", "data-link": "" }, svg("plus"), "New interview"));
 
   const tbody = el("tbody");
-  const search = el("input", { type: "search", class: "input", placeholder: "Search candidates or roles", "aria-label": "Search candidates or roles" });
+  const search = el("input", { type: "search", class: "input", placeholder: "Search candidates", "aria-label": "Search candidates or roles" });
   search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); draw(); });
   const filterBtns = FILTERS.filter((f) => !scoredOnly || f.id === "scored").map((f) =>
     el("button", { type: "button", "aria-pressed": String(f.id === filter), onclick: () => { filter = f.id; draw(); } }, f.label));

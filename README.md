@@ -18,6 +18,9 @@ score is backed by a quote from the transcript.
   `transcript.json` and `report.pdf`. An MCP server lets a recruiter query all of it from
   Claude Desktop.
 
+![Scorecard: each competency score with its verified quote, linked to the transcript turn](docs/screenshots/scorecard.webp)
+*Scorecard for a synthetic eval persona: selecting a quote jumps to its transcript turn.*
+
 Architecture, state, latency and limitations: [ARCHITECTURE.md](ARCHITECTURE.md) ·
 graph diagrams: [docs/graph.md](docs/graph.md) · evals: [evals/results.md](evals/results.md) ·
 prompt history: [prompts/ITERATION_NOTES.md](prompts/ITERATION_NOTES.md)
@@ -73,6 +76,21 @@ labelled "Eval persona" everywhere, so the overview, scorecards and comparison h
 | `…/scorecard` | Score, recommendation, confidence; every verified quote is a footnote that jumps to the transcript turn; needs-review and not-assessed sections |
 | `…/transcript` | Full transcript with timestamps, interruptions and optional routing steps |
 | `/recruiter/compare` | 2–4 scored candidates per competency with their strongest quote |
+
+### Screenshots
+
+Captured from a local server loaded with `scripts/seed_demo.py`. The "Sam Rivera" rows are the
+synthetic eval personas, not real candidates. The in-call view is not shown because it needs a
+live LiveKit call.
+
+| | |
+|---|---|
+| ![Landing page](docs/screenshots/landing.webp) | ![Candidate lobby](docs/screenshots/candidate-lobby.webp) |
+| **Landing page** (`/`) | **Candidate lobby**: device checks, agenda, consent |
+| ![Recruiter overview](docs/screenshots/recruiter-overview.webp) | ![Question plan](docs/screenshots/question-plan.webp) |
+| **Recruiter overview**: stats, candidates, activity | **Question plan**: each question's source, with the code it cites |
+| ![Candidate profile](docs/screenshots/candidate-profile.webp) | ![Compare candidates](docs/screenshots/compare.webp) |
+| **Candidate profile**: claimed vs verified vs missing | **Compare**: scores per competency, low confidence shown paler |
 
 Light theme only, vanilla HTML/CSS/ES modules with no build step. Design tokens are in
 `web/css/tokens.css`; the design rationale is in [docs/design/redesign-proposal.md](docs/design/redesign-proposal.md).
