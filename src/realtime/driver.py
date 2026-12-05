@@ -10,6 +10,8 @@ Turn loop
       speak(directive)                               # the voice model phrases it
   15 s of silence ─► handle_silence()                # same path, kind="silence" -> recovery node
   recruiter (live-join) ─► inject(question) / end()
+  candidate buttons ─► repeat() (say the current question again) / hold() (time to think)
+  after every directive ─► progress(payload)          # section, question text, cited code for the candidate page
 
 Everything goes through one asyncio.Lock so a late transcript, a silence
 timer and a recruiter command can never advance the graph twice.
@@ -33,7 +35,21 @@ logger = logging.getLogger(__name__)
 
 SpeakFn = Callable[[str, Directive], Awaitable[None]]
 CueFn = Callable[[str], Awaitable[None]]
+ProgressFn = Callable[[dict], Awaitable[None]]
 DUPLICATE_WINDOW_MS = 4000
+HOLD_SECONDS = 60
+
+# The six sections the candidate sees. Interview phases map onto them; follow-ups, bluff checks and
+# recoveries stay in the section of the question they belong to.
+SECTIONS = [
+    ("intro", "Introduction"),
+    ("resume_probe", "Your experience"),
+    ("jd_fit", "Role fundamentals"),
+    ("github_deepdive", "Your GitHub code"),
+    ("scenario", "A scenario"),
+    ("candidate_qs", "Your questions"),
+]
+_SECTION_INDEX = {phase: i for i, (phase, _) in enumerate(SECTIONS)} | {"wrap_up": len(SECTIONS) - 1}
 
 
 _NOISE_TAG = re.compile(r"<[^>]{1,20}>")
@@ -57,7 +73,8 @@ def render_instructions(directive: Directive, reconnect: bool = False) -> str:
 class InterviewDriver:
     def __init__(self, graph, thread_id: str, tracker: TurnTracker, recorder: TranscriptRecorder,
                  speak: SpeakFn, cue: Optional[CueFn] = None,
-                 on_complete: Optional[Callable[[], Awaitable[None]]] = None):
+                 on_complete: Optional[Callable[[], Awaitable[None]]] = None,
+                 progress: Optional[ProgressFn] = None):
         self.graph = graph
         self.cfg = {"configurable": {"thread_id": thread_id}}
         self.tracker = tracker
@@ -65,6 +82,7 @@ class InterviewDriver:
         self._speak = speak
         self._cue = cue
         self._on_complete = on_complete
+        self._progress = progress
         self.lock = asyncio.Lock()
         self.injected: list[str] = []
         self.paused = False
@@ -119,6 +137,45 @@ class InterviewDriver:
     async def end(self) -> None:
         await self._advance({"kind": "end"})
 
+    async def repeat(self) -> bool:
+        """Candidate pressed "Repeat": say the current question again. Never advances the graph."""
+        async with self.lock:
+            directive = self.current
+            if (self.complete or self.paused or directive is None or not directive.question_text
+                    or not self.tracker.awaiting_answer or self.tracker.agent_speaking):
+                return False
+            again = directive.model_copy(update={"say": f"Of course. {directive.question_text}", "instruction": ""})
+            await self._speak(render_instructions(again), again)
+            return True
+
+    async def hold(self, seconds: float = HOLD_SECONDS) -> bool:
+        """Candidate pressed "I need a moment": no silence prompt for ``seconds``. Never advances the graph."""
+        if self.complete or not self.tracker.awaiting_answer:
+            return False
+        self.tracker.hold(seconds)
+        if not self.tracker.agent_speaking:
+            pause = Directive(node="recovery", kind="recovery", say="Of course, take your time. "
+                              "Start whenever you're ready.", question_id=self.current.question_id if self.current else "")
+            await self._speak(render_instructions(pause), pause)
+        return True
+
+    async def progress_payload(self, directive: Directive) -> dict:
+        """What the candidate page may show: the section, the question being asked and the code it cites.
+        Never the plan, scores, assessments or routing decisions."""
+        state, _ = await self.state()
+        phase = state.phase if state else "intro"
+        index = _SECTION_INDEX.get(phase, 0)
+        snippet, source, reference = "", "", ""
+        question = state.current_question if state else None
+        if question is not None and question.id == directive.question_id:
+            source, reference = question.source, question.source_reference
+            if question.source == "github":
+                snippet = question.cited_snippet
+        return {"type": "progress", "kind": directive.kind, "phase": phase, "section": index + 1,
+                "section_total": len(SECTIONS), "section_label": SECTIONS[index][1],
+                "question_id": directive.question_id, "question_text": directive.question_text,
+                "source": source, "source_reference": reference, "cited_snippet": snippet}
+
     async def _advance(self, event: dict) -> None:
         if self.complete or self.paused:
             return
@@ -164,3 +221,8 @@ class InterviewDriver:
         self.current = directive
         await self._speak(render_instructions(directive, reconnect), directive)
         self.tracker.awaiting_answer = directive.kind != "wrap_up"
+        if self._progress:
+            try:
+                await self._progress(await self.progress_payload(directive))
+            except Exception:  # the progress card is cosmetic; never break the interview for it
+                logger.exception("could not publish progress")

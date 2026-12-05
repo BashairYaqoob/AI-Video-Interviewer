@@ -28,7 +28,7 @@ def make_driver(interview_state, tmp_path):
     spoken, cues = [], []
 
     async def speak(instructions, directive):
-        spoken.append((directive.kind, directive.question_text, instructions))
+        spoken.append((directive.kind, directive.question_text, instructions, directive.say))
 
     async def cue(kind):
         cues.append(kind)
@@ -217,3 +217,89 @@ def test_latency_ignores_mid_answer_pauses_and_is_used_once():
     tracker.on_agent_state("listening", t0 + 25)
     tracker.on_user_message_metrics(t0 + 19.5)  # late transcript after the agent already replied
     assert tracker.on_agent_state("speaking", t0 + 40) is None  # no bogus 20 s sample
+
+
+# ---- redesign: candidate buttons, progress card, new web routes (2026-12-05) -----------------------
+
+
+def test_progress_tells_the_candidate_the_section_but_never_the_plan(interview_state, tmp_path):
+    async def go():
+        driver, _, _, _, _ = make_driver(interview_state, tmp_path)
+        sent = []
+
+        async def progress(payload):
+            sent.append(payload)
+        driver._progress = progress
+        await driver.start(interview_state)
+        await driver.handle_candidate_turn("Yes, I'm ready.")
+        first, second = sent[0], sent[-1]
+        assert first["section"] == 1 and first["section_label"] == "Introduction" and first["section_total"] == 6
+        assert second["kind"] == "question" and second["question_text"] and second["section"] >= 2
+        for payload in sent:  # nothing that would let a candidate see scoring or routing
+            assert not {"decisions", "assessment", "plan", "score", "guardrail_flags"} & set(payload)
+    asyncio.run(go())
+
+
+def test_repeat_button_says_the_question_again_without_advancing(interview_state, tmp_path):
+    async def go():
+        driver, spoken, _, tracker, _ = make_driver(interview_state, tmp_path)
+        await driver.start(interview_state)
+        await driver.handle_candidate_turn("Yes, ready.")
+        before, _ = await driver.state()
+        question = driver.current.question_text
+        assert await driver.repeat() is True
+        assert spoken[-1][1] == question and spoken[-1][3] == f"Of course. {question}"
+        after, _ = await driver.state()
+        assert after.asked_ids == before.asked_ids and len(after.turns) == len(before.turns)
+        tracker.agent_speaking = True  # never talk over itself
+        assert await driver.repeat() is False
+    asyncio.run(go())
+
+
+def test_moment_button_holds_the_silence_prompt(interview_state, tmp_path):
+    async def go():
+        driver, spoken, _, tracker, _ = make_driver(interview_state, tmp_path)
+        await driver.start(interview_state)
+        assert tracker.should_fire_silence()
+        assert await driver.hold(60) is True
+        assert "take your time" in spoken[-1][3]
+        assert not tracker.should_fire_silence()
+        tracker.hold_until = 0
+        assert tracker.should_fire_silence()
+    asyncio.run(go())
+
+
+def test_new_pages_compare_feedback_and_voice_sample(tmp_path, monkeypatch):
+    from src.agents.scorer import BaselineScorer
+    from src.realtime import transport
+    from src.schemas import QuestionPlan, Transcript
+
+    personas = Path(__file__).resolve().parent.parent / "evals" / "personas"
+    store = InterviewStore(tmp_path)
+    plan = QuestionPlan.model_validate_json((personas / "question_plan.json").read_text())
+    for name in ("strong", "weak"):
+        transcript = Transcript.model_validate(json.loads((personas / f"{name}.json").read_text())["transcript"])
+        store.create(f"sam-{name}", candidate_name=f"Sam ({name})", role="Junior AI Engineer")
+        store.save_model(f"sam-{name}", "scorecard.json", BaselineScorer().score(transcript, plan.questions))
+    monkeypatch.setattr(transport, "store", store)
+    monkeypatch.setattr(transport.config, "DEEPGRAM_API_KEY", "")
+    client = TestClient(transport.app)
+
+    board = client.get("/api/compare?role=junior").json()
+    assert [r["interview_id"] for r in board] == ["sam-strong", "sam-weak"]
+    assert board[0]["competencies"] and board[0]["best_quote"]
+    assert client.get("/api/compare?role=designer").json() == []
+
+    assert client.post("/api/interviews/sam-strong/feedback", json={"rating": 9}).status_code == 400
+    assert client.post("/api/interviews/sam-strong/feedback", json={"rating": 4, "comment": " good "}).json()["ok"]
+    assert store.meta("sam-strong")["candidate_feedback"] == {"rating": 4, "comment": "good"}
+
+    assert client.get("/api/voice-sample").status_code == 503  # lobby falls back to a test tone
+    old = client.get("/?interview=sam-strong", follow_redirects=False)
+    assert old.status_code == 307 and old.headers["location"] == "/interview/sam-strong"
+    assert client.get("/?interview=https://evil.example", follow_redirects=False).status_code == 200
+    for page in ("/", "/interview/sam-strong", "/recruiter", "/recruiter/interviews/sam-strong", "/recruiter/compare"):
+        assert client.get(page).status_code == 200, page
+    assert client.get("/favicon.ico").headers["content-type"].startswith("image/svg")
+    cfg = client.get("/api/config").json()
+    assert cfg["sections"][3] == "Your GitHub code" and "demo_video_url" in cfg

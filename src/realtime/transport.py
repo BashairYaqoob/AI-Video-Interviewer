@@ -3,9 +3,11 @@
     uvicorn src.realtime.transport:app --port 8000
 
 Pages
-  /            candidate call page (web/index.html)  ?interview=<id>
-  /recruiter   recruiter console (web/recruiter.html): upload JD + resume, review the
-               plan (approve / edit / reject), monitor a live call silently, read scorecards
+  /                         landing page (web/index.html); /?interview=<id> redirects to the room
+  /interview/<id>           candidate lobby -> call -> end screen (web/interview.html)
+  /recruiter[/...]          recruiter app (web/recruiter.html): overview, new interview, plan
+                            review (approve / edit / reject), candidate profile, silent live
+                            monitor, scorecard with clickable evidence, transcript, comparison
 
 LiveKit secrets never leave this server. Candidate tokens are only issued for
 interviews whose plan a human approved; each token dispatches the
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import shutil
 import threading
@@ -24,7 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel
@@ -32,9 +35,11 @@ from pydantic import BaseModel
 from src import config
 from src.agents.finalize_interview import score_interview
 from src.checkpointing import sqlite_saver
+from src.compare import compare_candidates
 from src.documents import SUPPORTED_EXTENSIONS
-from src.graph import build_prep_graph
+from src.graph import build_interview_graph, build_prep_graph, interview_snapshot
 from src.realtime.avatar import avatar_config
+from src.realtime.driver import SECTIONS
 from src.state import PrepState
 from src.storage import InterviewStore
 
@@ -45,8 +50,11 @@ ARTIFACTS = {"jd.json", "resume.json", "github.json", "gap_analysis.json", "ques
              "transcript.json", "scorecard.json", "report.pdf"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
+VOICE_SAMPLE_TEXT = ("Hi, I'm Alex, your interviewer today. If you can hear me clearly, "
+                     "you're all set. You can interrupt me at any time.")
+
 app = FastAPI(title="FirstRound")
-store = InterviewStore()
+store = InterviewStore(os.environ.get("FIRSTROUND_OUTPUT_DIR") or None)
 _executor = ThreadPoolExecutor(max_workers=2)
 _graph_lock = threading.Lock()  # one SQLite writer for the prep graph
 PREP_DEPS: dict = {}  # extra configurable deps (tests inject a fake LLM / GitHub client here)
@@ -92,7 +100,9 @@ def _require(interview_id: str) -> dict:
 @app.get("/api/config")
 def get_config() -> dict:
     return {"avatar": avatar_config(), "livekit_configured": bool(config.LIVEKIT_URL and config.LIVEKIT_API_KEY),
-            "gemini_configured": bool(config.GEMINI_API_KEY), "time_budget_s": config.TIME_BUDGET_S}
+            "gemini_configured": bool(config.GEMINI_API_KEY), "deepgram_configured": bool(config.DEEPGRAM_API_KEY),
+            "time_budget_s": config.TIME_BUDGET_S, "demo_video_url": os.environ.get("DEMO_VIDEO_URL", "").strip(),
+            "sections": [label for _, label in SECTIONS]}
 
 
 @app.get("/api/interviews")
@@ -203,6 +213,66 @@ def rescore(interview_id: str, scorer: str = "llm") -> dict:
     return card.model_dump()
 
 
+@app.get("/api/compare")
+def compare(role: str = "") -> list[dict]:
+    """Scored candidates side by side (same logic as the MCP tool compare_candidates)."""
+    return compare_candidates(store, role or None)
+
+
+@app.get("/api/interviews/{interview_id}/live")
+def live_state(interview_id: str) -> dict:
+    """RECRUITER ONLY: where the live interview is in the graph, read from its checkpoint.
+    Routing decisions and guardrail flags never go to the candidate page."""
+    _require(interview_id)
+    try:
+        with sqlite_saver() as saver:
+            state, pending = interview_snapshot(build_interview_graph(saver), {"configurable": {"thread_id": f"interview-{interview_id}"}})
+    except Exception as exc:  # checkpoint busy or missing: the monitor just retries
+        logger.warning("live state for %s unavailable: %s", interview_id, exc)
+        return {"available": False}
+    if state is None:
+        return {"available": False}
+    q = state.current_question
+    return {"available": True, "phase": state.phase, "pending": list(pending), "asked_ids": state.asked_ids,
+            "current_question": {"id": q.id, "text": q.text, "source": q.source, "competency": q.competency} if q else None,
+            "follow_up_count": state.follow_up_count, "target_difficulty": state.target_difficulty,
+            "decisions": state.decisions, "guardrail_flags": state.guardrail_flags, "is_complete": state.is_complete}
+
+
+class Feedback(BaseModel):
+    rating: int
+    comment: str = ""
+
+
+@app.post("/api/interviews/{interview_id}/feedback")
+def feedback(interview_id: str, body: Feedback) -> dict:
+    """Candidate's optional 1-5 rating of the interview experience, stored in meta.json."""
+    _require(interview_id)
+    if not 1 <= body.rating <= 5:
+        raise HTTPException(400, "rating must be 1-5")
+    store.update_meta(interview_id, candidate_feedback={"rating": body.rating, "comment": body.comment.strip()[:500]})
+    return {"ok": True}
+
+
+@app.get("/api/voice-sample")
+def voice_sample():
+    """A short clip in the interviewer's voice for the lobby's speaker test. Cached after the first call."""
+    if not config.DEEPGRAM_API_KEY:
+        raise HTTPException(503, "No DEEPGRAM_API_KEY: the lobby plays a test tone instead")
+    cache = config.CACHE_DIR / f"voice-sample-{config.TTS_VOICE}.mp3"
+    if not cache.exists():
+        import httpx
+
+        res = httpx.post("https://api.deepgram.com/v1/speak", params={"model": config.TTS_VOICE, "encoding": "mp3"},
+                         headers={"Authorization": f"Token {config.DEEPGRAM_API_KEY}"},
+                         json={"text": VOICE_SAMPLE_TEXT}, timeout=20)
+        if res.status_code != 200:
+            raise HTTPException(502, f"Deepgram TTS failed ({res.status_code})")
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(res.content)
+    return FileResponse(cache, media_type="audio/mpeg")
+
+
 # --------------------------------------------------------------------------
 # LiveKit tokens
 # --------------------------------------------------------------------------
@@ -257,13 +327,27 @@ def monitor_token(interview_id: str) -> dict:
 
 
 @app.get("/")
-def candidate_page():
+def landing_page(interview: str = ""):
+    if interview and store.exists(interview):  # links sent before the redesign: /?interview=<id>
+        return RedirectResponse(f"/interview/{interview}", status_code=307)
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/interview/{interview_id}")
+def candidate_page(interview_id: str):
+    return FileResponse(WEB_DIR / "interview.html")
+
+
 @app.get("/recruiter")
-def recruiter_page():
+@app.get("/recruiter/{path:path}")
+def recruiter_page(path: str = ""):
     return FileResponse(WEB_DIR / "recruiter.html")
+
+
+@app.get("/favicon.ico")
+@app.get("/favicon.svg")
+def favicon():
+    return FileResponse(WEB_DIR / "favicon.svg", media_type="image/svg+xml")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
