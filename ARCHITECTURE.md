@@ -156,6 +156,18 @@ silence `ENDPOINTING_MIN_DELAY_S` 0.8 s, final transcript, graph step + SQLite w
 p50 is over 1.2 s, the first knob is `ENDPOINTING_MIN_DELAY_S` (0.8 → 0.5 s), at the cost of
 cutting in on candidates who pause mid-sentence; test call 1 at 0.5 s split answers into fragments.
 
+### What the browser sees (data channels)
+
+| Channel | Direction | Carries |
+|---|---|---|
+| participant attribute `lk.agent.state` | agent → everyone | initializing / listening / thinking / speaking (drives the room's state panel) |
+| text stream `lk.transcription` | agent → everyone | live captions for both speakers |
+| data topic `avatar` | agent → everyone | non-verbal cues for the 3D face |
+| data topic `interview` | agent → everyone | section (1–6), current question text, and the cited code for GitHub questions. Never scores, assessments or routing |
+| data topic `candidate` | candidate → agent | `repeat` (say the current question again) and `moment` (hold the silence prompt for 60 s). Neither advances the graph |
+| data topic `recruiter` | hidden recruiter → agent | inject / pause / resume / end |
+| `GET /api/interviews/{id}/live` | server → recruiter page | phase, current question and the routing decisions, read from the SQLite checkpoint. Kept off the room so a candidate can't read it in devtools |
+
 ## Avatar: why TalkingHead instead of Simli
 
 The August build used Simli, a hosted 2D service that lip-syncs a single photo. It looked flat,

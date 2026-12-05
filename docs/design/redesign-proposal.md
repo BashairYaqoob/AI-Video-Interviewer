@@ -1,6 +1,9 @@
 # FirstRound frontend redesign: Phase 1 proposal
 
-Status: **awaiting approval**. Nothing in `web/` or the backend has been changed.
+Status: **approved 2026-12-05 and implemented** (Phase 2). After review the palette roles
+were swapped: soft lavender `#EEE9F7` is the page ground and warm ivory `#FAF7F2` fills chips,
+tags and quiet panels. Section 2 below is the original proposal; `web/css/tokens.css` is the
+source of truth.
 Visual mockups: the design canvas linked in the hand-off message (6 boards:
 style tile, landing page, recruiter overview, scorecard, interview room desktop and mobile).
 
@@ -217,8 +220,11 @@ End screen:
 Gemini Live and Simli are **not** restored. They were replaced after the live tests, and
 the design shows the current stack (agreed).
 
-**Small backend additions the new UI needs.** These would be separate commits, made only
-after approval.
+**Backend additions the new UI needed** (all implemented and tested in `tests/test_realtime.py`).
+Progress and the candidate buttons use data topics `interview` and `candidate`; routing
+decisions are served to the recruiter only, from the graph checkpoint
+(`GET /api/interviews/{id}/live`), instead of being sent over the room where a candidate could
+read them.
 
 | UI feature | Needs | Size |
 |---|---|---|
