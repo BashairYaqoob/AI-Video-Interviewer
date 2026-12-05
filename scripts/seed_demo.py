@@ -57,8 +57,11 @@ def seed(store: InterviewStore) -> list[str]:
         for artifact, model in (("jd.json", jd), ("resume.json", resume_copy), ("github.json", github),
                                 ("gap_analysis.json", gap)):
             _write(store, iid, artifact, model)
+        # The eval plan's GitHub questions quote code from the persona's GitHub evidence (candidate.json),
+        # so count them as grounded, as validate_plan does for a real plan.
         plan_copy = plan.model_copy(update={"approved_by_human": True, "review_status": "approved",
-                                            "interview_id": iid, "candidate_name": label, "role": jd.title})
+                                            "interview_id": iid, "candidate_name": label, "role": jd.title,
+                                            "github_grounded_count": sum(q.source == "github" for q in plan.questions)})
         _write(store, iid, "question_plan.json", plan_copy)
         _write(store, iid, "transcript.json", transcript)
         card = BaselineScorer().score(transcript, plan.questions, jd, resume, github,
