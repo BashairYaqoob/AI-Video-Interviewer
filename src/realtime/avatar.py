@@ -41,7 +41,11 @@ CUES = {
 
 def avatar_config() -> dict:
     """Served to the browser by GET /api/config."""
-    return {"url": config.AVATAR_URL, "body": config.AVATAR_BODY, "lipsyncLang": "en", "mood": "neutral"}
+    cfg = {"url": config.AVATAR_URL, "body": config.AVATAR_BODY, "lipsyncLang": "en", "mood": "neutral"}
+    if "avaturn" in config.AVATAR_URL.lower():
+        # Avaturn models look slightly down with heavy lids by default (TalkingHead README's suggested baseline).
+        cfg["baseline"] = {"headRotateX": -0.05, "eyeBlinkLeft": 0.15, "eyeBlinkRight": 0.15}
+    return cfg
 
 
 class AvatarCues:

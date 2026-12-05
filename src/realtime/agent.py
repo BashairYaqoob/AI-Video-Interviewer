@@ -2,15 +2,21 @@
 
     python -m src.realtime.agent dev        # from the repo root, with .env filled in
 
-Pipeline: candidate mic -> LiveKit -> Silero VAD (turns + barge-in) ->
-Gemini Live native audio (speech in/out) -> LiveKit -> candidate's browser,
-where TalkingHead + HeadAudio animate the face from that same audio.
+Pipeline (cascade):
 
-Gemini never decides what to ask. Its automatic turn-taking is disabled;
-every reply is triggered by ``InterviewDriver`` with an instruction produced
-by the LangGraph interview graph (src/graph.py). ``on_user_turn_completed``
-hands the candidate's words to the graph and raises ``StopResponse`` so the
-model cannot free-run.
+  candidate mic -> LiveKit -> Silero VAD (turns + barge-in) -> Deepgram nova-3 STT
+      -> InterviewDriver -> LangGraph interview graph -> Directive.say
+      -> Deepgram Aura-2 TTS -> LiveKit -> browser (TalkingHead + HeadAudio lip-sync)
+
+The agent SPEAKS EXACTLY ``Directive.say``: text written by a graph node and checked by
+the banned-question guardrail before it is spoken. No model can improvise a question.
+The only LLM call during the call (Gemini text) answers the candidate's own questions
+about the role, grounded in the JD.
+
+Why not Gemini Live: in manual-turn mode LiveKit sends ``activity_end`` when the
+candidate stops, Gemini answers that by itself, and ``StopResponse`` cannot cancel it.
+The first two real test calls had two voices competing (graph directives plus Gemini's
+own improvised questions), 1-2 minute waits and 0 GitHub questions asked.
 """
 
 from __future__ import annotations
@@ -18,12 +24,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 
-from google.genai import types
 from livekit import agents, rtc
-from livekit.agents import Agent, AgentServer, AgentSession
+from livekit.agents import Agent, AgentServer, AgentSession, inference
 from livekit.agents.llm import StopResponse
-from livekit.plugins import google, silero
+from livekit.plugins import deepgram, google, silero
 
 from src import config
 from src.agents.finalize_interview import score_interview
@@ -42,7 +48,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("firstround.agent")
 
 INTERVIEWER_PROMPT = "interviewer_system_v2"
-TRANSCRIPT_WAIT_S = 1.0  # max wait for Gemini's input transcription after VAD end-of-turn
 
 
 def interview_id_from(ctx: agents.JobContext) -> str:
@@ -66,31 +71,53 @@ def load_interview(store: InterviewStore, interview_id: str) -> InterviewState:
     jd = store.load_model(interview_id, "jd.json", JobDescription)
     resume = store.load_model(interview_id, "resume.json", Resume)
     github = store.load_model(interview_id, "github.json", GitHubEvidence) or GitHubEvidence()
-    return InterviewState(interview_id=interview_id, candidate_name=resume.candidate_name, role=jd.title,
+    name = resume.candidate_name.title() if resume.candidate_name.isupper() else resume.candidate_name
+    return InterviewState(interview_id=interview_id, candidate_name=name, role=jd.title,
                           jd=jd, resume=resume, github=github, plan=plan.questions,
                           time_budget_s=config.TIME_BUDGET_S)
+
+
+def keyterms_for(state: InterviewState) -> list[str]:
+    """Names the STT would otherwise mishear ("MindHaven" -> "in 9", "Supabase" -> "super base")."""
+    terms = [state.candidate_name, *(p.name for p in state.resume.projects), *state.resume.skills,
+             *(r.name for r in state.github.repositories), "LangChain", "LangGraph", "RAG", "Supabase"]
+    candidates = []
+    for term in terms:
+        candidates.append(" ".join(re.split(r"[-_\s]+", term)).strip())
+        # distinctive single words: CamelCase or capitalised parts of a name ("MindHaven", "Baileys")
+        candidates += [w for w in re.split(r"[-_\s]+", term) if len(w) > 3 and any(c.isupper() for c in w[1:] or w[:1])]
+    clean = []
+    for term in candidates:
+        if 2 < len(term) <= 40 and term.lower() not in {t.lower() for t in clean}:
+            clean.append(term)
+    return clean[:50]
+
+
+def build_stt(state: InterviewState):
+    language = config.INTERVIEW_LANGUAGE
+    if config.DEEPGRAM_API_KEY:
+        return deepgram.STT(model=config.STT_MODEL, language=language, api_key=config.DEEPGRAM_API_KEY,
+                            smart_format=True, keyterm=keyterms_for(state))
+    return inference.STT(model=f"deepgram/{config.STT_MODEL}", language=language.split("-")[0])
+
+
+def build_tts():
+    if config.DEEPGRAM_API_KEY:
+        return deepgram.TTS(model=config.TTS_VOICE, api_key=config.DEEPGRAM_API_KEY)
+    # LiveKit Inference voice names are the bare Aura-2 name ("thalia").
+    return inference.TTS(model="deepgram/aura-2", voice=config.TTS_VOICE.split("-")[2])
 
 
 class Interviewer(Agent):
     def __init__(self, instructions: str):
         super().__init__(instructions=instructions)
         self.driver: InterviewDriver | None = None
-        self.latest_final_transcript = ""
-        self.transcript_ready = asyncio.Event()
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         text = (new_message.text_content or "").strip()
-        if not text:  # Gemini's input transcription can land a beat after VAD end-of-turn
-            try:
-                await asyncio.wait_for(self.transcript_ready.wait(), TRANSCRIPT_WAIT_S)
-            except asyncio.TimeoutError:
-                pass
-            text = self.latest_final_transcript
-        self.transcript_ready.clear()
-        self.latest_final_transcript = ""
         if text and self.driver is not None:
             asyncio.create_task(self.driver.handle_candidate_turn(text))
-        raise StopResponse()  # the graph, not the model, decides the reply
+        raise StopResponse()  # the graph, not a model, decides what is said next
 
 
 server = AgentServer()
@@ -105,23 +132,20 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
     system = load_prompt(INTERVIEWER_PROMPT).format(
         role=initial.role, company=initial.jd.company or "the company", candidate_name=initial.candidate_name)
-    realtime_kwargs = dict(
-        voice=config.GEMINI_VOICE,
-        temperature=0.6,
-        realtime_input_config=types.RealtimeInputConfig(
-            automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)),
-    )
-    if config.GEMINI_REALTIME_MODEL:
-        realtime_kwargs["model"] = config.GEMINI_REALTIME_MODEL
-
     session = AgentSession(
-        llm=google.realtime.RealtimeModel(**realtime_kwargs),
+        stt=build_stt(initial),
+        llm=google.LLM(model=config.GEMINI_TEXT_MODEL, api_key=config.GEMINI_API_KEY, temperature=0.3),
+        tts=build_tts(),
         vad=silero.VAD.load(),
         turn_handling={
             "turn_detection": "vad",
-            "endpointing": {"min_delay": 0.5, "max_delay": 2.5},
-            "interruption": {"enabled": True, "mode": "vad", "min_duration": 0.4,
-                             "resume_false_interruption": True, "false_interruption_timeout": 1.5},
+            "endpointing": {"min_delay": config.ENDPOINTING_MIN_DELAY_S, "max_delay": 3.0},
+            # resume_false_interruption makes LiveKit ask the LLM for a reply with NO directive after a
+            # cough/noise (first real call: "Sorry, I interrupted. Please go ahead."). Off.
+            # Test call 3: 3 barge-ins in the first minute, one 3.8 s into the greeting. 0.4 s of any sound
+            # (cough, keyboard, speaker bleed) interrupted the agent. Now the candidate must actually say words.
+            "interruption": {"enabled": True, "mode": "vad", "min_duration": config.INTERRUPT_MIN_DURATION_S,
+                             "min_words": config.INTERRUPT_MIN_WORDS, "resume_false_interruption": False},
             "preemptive_generation": {"enabled": False},
         },
         user_away_timeout=config.SILENCE_TIMEOUT_S,
@@ -131,12 +155,17 @@ async def entrypoint(ctx: agents.JobContext) -> None:
     recorder = TranscriptRecorder(store, interview_id, initial.candidate_name, initial.role)
     cues = AvatarCues(ctx.room)
     done = asyncio.Event()
+    last_user_metrics: dict = {}
 
     async with async_sqlite_saver() as saver:
         graph = build_interview_graph(saver)
 
         async def speak(instructions: str, directive) -> None:
-            session.generate_reply(instructions=instructions, allow_interruptions=directive.kind != "wrap_up")
+            interruptible = directive.kind != "wrap_up"
+            if directive.say:
+                session.say(directive.say, allow_interruptions=interruptible)  # exact, guardrail-checked words
+            else:  # answer_candidate: grounded in the JD by the instructions
+                session.generate_reply(instructions=instructions, allow_interruptions=interruptible)
 
         async def on_complete() -> None:
             store.update_meta(interview_id, status="completed", latency=tracker.latency_summary())
@@ -145,12 +174,6 @@ async def entrypoint(ctx: agents.JobContext) -> None:
 
         driver = InterviewDriver(graph, f"interview-{interview_id}", tracker, recorder, speak, cues.send, on_complete)
         interviewer.driver = driver
-
-        @session.on("user_input_transcribed")
-        def _on_transcribed(ev):
-            if ev.is_final and ev.transcript.strip():
-                interviewer.latest_final_transcript = (interviewer.latest_final_transcript + " " + ev.transcript).strip()
-                interviewer.transcript_ready.set()
 
         @session.on("user_state_changed")
         def _on_user_state(ev):
@@ -174,19 +197,31 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             node = directive.node if directive else "intro"
             qid = directive.question_id if directive else ""
             if role == "user":
+                # Candidate turns are recorded by the driver, tagged with the question they answer.
                 tracker.on_user_message_metrics(metrics.get("stopped_speaking_at"))
-                recorder.add("candidate", text, tracker.ms(metrics.get("started_speaking_at")), node, qid)
+                last_user_metrics.clear()
+                last_user_metrics.update({k: round(metrics[k], 3) for k in ("end_of_turn_delay", "transcription_delay",
+                                                                            "on_user_turn_completed_delay") if k in metrics})
             elif role == "assistant":
                 tracker.on_agent_message(item.interrupted)
-                latency = tracker.latencies_ms[-1] if tracker.latencies_ms else None
-                recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
-                             interrupted=item.interrupted, latency_ms=latency)
+                breakdown = {**last_user_metrics, **{k: round(metrics[k], 3) for k in ("tts_node_ttfb", "playback_latency")
+                                                     if k in metrics}}
+                last_user_metrics.clear()
+                turn = recorder.add("agent", text, tracker.ms(metrics.get("started_speaking_at")), node, qid,
+                                    interrupted=item.interrupted, latency_ms=tracker.take_latency())
+                if turn is not None and breakdown:
+                    turn.metrics = breakdown
+                    recorder.flush()
+                    logger.info("turn timing %s latency=%sms", breakdown, turn.latency_ms)
 
         @ctx.room.on("data_received")
         def _on_data(packet: rtc.DataPacket):
-            sender = packet.participant.identity if packet.participant else ""
-            if packet.topic != "recruiter" or not sender.startswith("recruiter-"):
+            # A HIDDEN participant (the monitoring recruiter) is not in the room's participant list, so
+            # packet.participant is None for them. Accept topic "recruiter" from anyone who is not a candidate.
+            sender = packet.participant.identity if packet.participant else "(hidden recruiter)"
+            if packet.topic != "recruiter" or sender.startswith("candidate-"):
                 return
+            logger.info("recruiter message from %s: %s", sender, packet.data[:200])
             try:
                 msg = json.loads(packet.data.decode())
             except ValueError:

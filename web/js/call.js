@@ -94,7 +94,10 @@ async function join() {
   avatar = new InterviewerAvatar($("avatar"));
   const avatarReady = avatar.init(cfg.avatar, (pct) => { $("avatarLoading").textContent = `Loading interviewer… ${pct}%`; })
     .then(() => $("avatarLoading").classList.add("hidden"))
-    .catch((err) => { console.error(err); $("avatarLoading").textContent = "Could not load the 3D interviewer (audio still works)."; });
+    .catch((err) => {
+      console.error("Avatar failed at:", avatar.stage, err);
+      $("avatarLoading").textContent = `3D interviewer unavailable (${avatar.stage}: ${err?.message || err}). Audio still works.`;
+    });
 
   room = new Room({ adaptiveStream: true, dynacast: true });
   room.on(RoomEvent.TrackSubscribed, async (track, _pub, participant) => {
@@ -103,11 +106,15 @@ async function join() {
     el.muted = true;                     // so keep a muted element and play the sound through the avatar's audio graph.
     document.body.appendChild(el);
     await avatarReady;
-    if (avatar.head) {
+    try {
+      if (!avatar.ready) throw new Error("avatar not ready");
+      await avatar.resume();
       const out = avatar.attachAgentAudio(track.mediaStreamTrack);
       startRecorderTap(out);
-    } else {
-      el.muted = false;                  // avatar failed: plain audio playback
+    } catch (err) {
+      console.warn("Playing interviewer audio directly:", err.message);
+      el.muted = false;                  // never leave the candidate without sound
+      el.play?.().catch(() => toast("Click anywhere to enable the interviewer's audio."));
     }
   });
   room.on(RoomEvent.DataReceived, (payload, _p, _k, topic) => {
@@ -120,17 +127,25 @@ async function join() {
   room.on(RoomEvent.ParticipantDisconnected, (p) => { if (p.isAgent || p.identity.startsWith("agent")) finish(); });
   room.on(RoomEvent.Disconnected, () => finish());
 
-  let agentLine = null;
+  // One transcript line per speech segment: interim updates for the same segment replace its text
+  // instead of adding a new line each time.
+  const segments = new Map();
   room.registerTextStreamHandler("lk.transcription", async (reader, participantInfo) => {
     const fromAgent = participantInfo.identity !== room.localParticipant.identity;
-    const line = fromAgent ? (agentLine = addLog("Interviewer", "")) : addLog("You", "");
+    const segId = reader.info.attributes?.["lk.segment_id"] || reader.info.id;
+    let line = segments.get(segId);
+    if (!line) { line = addLog(fromAgent ? "Interviewer" : "You", ""); segments.set(segId, line); }
     let text = "";
     for await (const chunk of reader) {
       text += chunk;
       line.textContent = text;
+      $("log").scrollTop = $("log").scrollHeight;
       if (fromAgent) { $("caption").textContent = text; $("caption").classList.remove("hidden"); }
     }
     if (fromAgent) setTimeout(() => { if ($("caption").textContent === text) $("caption").classList.add("hidden"); }, 2500);
+  });
+  room.on(RoomEvent.LocalTrackPublished, (pub) => {
+    if (pub.source === Track.Source.Camera && pub.track) pub.track.attach($("selfView"));
   });
 
   try {

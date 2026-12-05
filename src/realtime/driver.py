@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Awaitable, Callable, Optional
 
 from langgraph.types import Command
@@ -33,6 +34,17 @@ logger = logging.getLogger(__name__)
 SpeakFn = Callable[[str, Directive], Awaitable[None]]
 CueFn = Callable[[str], Awaitable[None]]
 DUPLICATE_WINDOW_MS = 4000
+
+
+_NOISE_TAG = re.compile(r"<[^>]{1,20}>")
+
+
+def clean_transcript(text: str) -> str:
+    """Drops speech-to-text artefacts ('<noise>', '.', 'う う') that must never count as an answer."""
+    text = _NOISE_TAG.sub(" ", text or "")
+    text = " ".join(text.split())
+    # at least one real word (2+ letters); stray syllables like "う う う" or "." are not an answer
+    return text if any(sum(ch.isalpha() for ch in w) >= 2 for w in text.split()) else ""
 
 
 def render_instructions(directive: Directive, reconnect: bool = False) -> str:
@@ -84,6 +96,10 @@ class InterviewDriver:
         return mode
 
     async def handle_candidate_turn(self, text: str) -> None:
+        text = clean_transcript(text)
+        if not text:
+            logger.info("ignoring noise-only transcript")
+            return
         # The same final transcript can be delivered twice (turn-completed hook + transcription
         # event); never let it answer two questions.
         key = " ".join(text.lower().split())
@@ -115,6 +131,10 @@ class InterviewDriver:
                 logger.info("ignoring %s event; graph is at %s", event["kind"], pending)
                 return
             self.tracker.awaiting_answer = False
+            if event["kind"] == "answer":
+                answered = self.current
+                self.recorder.add("candidate", event["text"], self.tracker.ms(),
+                                  answered.node if answered else "intro", answered.question_id if answered else "")
             event.update(timestamp_ms=self.tracker.ms(), interrupted_agent=self.tracker.take_interrupt_flag(),
                          injected_questions=self.injected)
             self.injected = []

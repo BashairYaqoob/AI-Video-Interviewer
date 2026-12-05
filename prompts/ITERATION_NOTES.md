@@ -11,8 +11,8 @@ comparison. Each entry links the evidence: real model output kept in
 | `jd_extraction_v1.txt` | v1 | `src/agents/jd_parser.py` |
 | `resume_extraction_v2.txt` | v2 | `src/agents/resume_parser.py` |
 | `question_planner_v3.txt` | v3 | `src/agents/question_planner.py` |
-| `interviewer_system_v2.txt` | v2 | `src/realtime/agent.py` (Gemini Live system prompt) |
-| `scorer_v1.txt` | v1 | `src/agents/scorer.py` (LLMScorer) |
+| `interviewer_system_v2.txt` | v2 | `src/realtime/agent.py`: system prompt of the Gemini text model that answers the candidate's questions (all other turns are spoken verbatim from the graph) |
+| `scorer_v2.txt` | v2 | `src/agents/scorer.py` (LLMScorer) |
 | `retired/answer_analysis_v1.txt` | retired | replaced by the deterministic answer assessor |
 
 ---
@@ -53,6 +53,23 @@ the only mode and adds the rules above.
 Devanagari script in that call (Gemini input transcription). The scorer
 reads those turns, so quotes from them are hard to verify. See
 ARCHITECTURE.md, limitations.
+
+**First real test of v2 (2026-11-28,** `docs/evidence/2026-11-28_first_test_call_transcript.json`**):**
+directed turns followed the graph (q1, q5, q11 asked as planned, follow-ups capped), but three
+agent lines were never directed: "Great. Let's begin. Could you describe your favorite project…",
+"Sorry, I interrupted. Please go ahead." and a duplicated follow-up. Diagnosis: not the prompt,
+the runtime. LiveKit's `resume_false_interruption` asks the model for a reply with no instruction
+after a noise-triggered interruption, and Gemini fills it in. Fix: disabled in `agent.py`. The rest
+of that call's problems were also not prompt issues (no audio in the browser, Devanagari/Gujarati
+transcription, echo from monitoring on the same PC, noise transcripts like `<noise>` treated as
+answers). They are listed in ARCHITECTURE.md, "First live test".
+
+**Second test call: the prompt could not be the fix.** Even with v2 and
+`resume_false_interruption` off, Gemini Live produced questions of its own ("Which repository
+are you most proud of?"), because Gemini answers LiveKit's `activity_end` by itself. A
+better prompt cannot stop a reply the runtime triggers. The fix was architectural: directed
+turns are now spoken verbatim by TTS, and this prompt only governs answers to the candidate's
+questions. See ARCHITECTURE.md, "Why not Gemini Live".
 
 ---
 
@@ -118,18 +135,37 @@ validator design, **not** from an observed v2 failure:
 
 ---
 
-## scorer: v1 only (pending a real run)
+## scorer: v1 -> v2
 
-`scorer_v1.txt` was written with the persona traps in mind (fluency is not
-evidence; hesitation is not weakness; judge what survives probing). It **has
-not been run** against the personas in this checkout (no API key in the
-sandbox). Run `python evals/run_evals.py --scorer llm` and record here what
-it gets wrong before writing v2.
+**What went wrong** (test call 3, 2026-12-05: a short practice call that was mostly
+interruptions). v1 produced:
 
-The deterministic **baseline** scorer went through three real iterations,
-with numbers in `evals/analysis_notes.md`. That is code, not a prompt, but it
-is the clearest diagnosed-failure-and-fix in the project. v1 ranked the
-Bluffer above Average because technical vocabulary counted as evidence.
+```
+Technical depth          1/5  "Can I just grab a glass of water for this?"
+Debugging ...            1/5  "Can I just grab a glass of water for this?"
+Problem decomposition    1/5  "Can I just grab a glass of water for this?"
+-> no_hire, overall 1.00, confidence 0.20
+```
+
+The quotes are verbatim, so the evidence guardrail passed them, but they are not
+*evidence* of anything.
+
+**Diagnosis.** Two causes. (1) My retry instruction in code told the model "if there is
+no such evidence, give score 1 with confidence 0.2 and quote the closest candidate
+sentence". It did exactly that, turning "not assessed" into "assessed and terrible".
+(2) Nothing distinguished a too-short interview from a bad candidate: a one-minute
+call produced a confident-looking no_hire.
+
+**v2 fix.**
+- `scorer_v2.txt`: omit competencies with no relevant evidence; a quote must be about
+  the competency it supports; logistics and small talk are never evidence.
+- The retry now says "omit" instead of "score 1".
+- Code: scores under 0.3 confidence are dropped and listed as "Not assessed".
+- With fewer than 120 words of answers to interview questions, the recommendation is
+  withheld (`borderline` + an `insufficient_evidence` flag).
+- Regression test: `test_short_interview_and_filler_quotes_do_not_produce_a_verdict`.
+
+v2 has **not** yet been run on the 5 personas (`python evals/run_evals.py --scorer llm`).
 
 ---
 

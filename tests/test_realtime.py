@@ -174,3 +174,46 @@ def test_web_api_prep_review_and_token_gate(tmp_path, monkeypatch):
     assert client.get(f"/api/interviews/{iid}/artifacts/../../.env").status_code == 404
     assert client.get("/api/interviews/nope").status_code == 404
     assert client.get("/").status_code == 200 and client.get("/recruiter").status_code == 200
+
+
+# ---- regressions from the first real test call (2026-11-28) ----------------------------
+
+def test_noise_and_punctuation_transcripts_never_answer_a_question(interview_state, tmp_path):
+    from src.realtime.driver import clean_transcript
+    assert clean_transcript("<noise>") == "" and clean_transcript(".") == "" and clean_transcript("う う う 。") == ""
+    assert clean_transcript("<noise> Yes, I'm ready.") == "Yes, I'm ready."
+
+    async def go():
+        driver, spoken, _, _, _ = make_driver(interview_state, tmp_path)
+        await driver.start(interview_state)
+        await driver.handle_candidate_turn("<noise>")
+        await driver.handle_candidate_turn(".")
+        assert spoken[-1][0] == "greet"  # still waiting for a real answer
+    asyncio.run(go())
+
+
+def test_candidate_turn_is_recorded_against_the_question_it_answers(interview_state, tmp_path):
+    async def go():
+        driver, _, _, _, recorder = make_driver(interview_state, tmp_path)
+        await driver.start(interview_state)
+        await driver.handle_candidate_turn("Yes, ready.")
+        first_q = driver.current.question_id
+        await driver.handle_candidate_turn("I wrote the Baileys handler and the RAG chain myself.")
+        cand = [t for t in recorder.transcript.turns if t.speaker == "candidate"]
+        assert (cand[0].node, cand[0].question_id) == ("intro", "")
+        assert cand[1].question_id == first_q  # not the NEXT question's id
+    asyncio.run(go())
+
+
+def test_latency_ignores_mid_answer_pauses_and_is_used_once():
+    t0 = time.time()
+    tracker = TurnTracker(started_at=t0)
+    tracker.on_user_state("speaking", t0 + 1)
+    tracker.on_user_state("listening", t0 + 3)   # short pause...
+    tracker.on_user_state("speaking", t0 + 4)    # ...then keeps talking
+    tracker.on_user_state("listening", t0 + 20)
+    assert tracker.on_agent_state("speaking", t0 + 21) == 1000  # not 18 s
+    assert tracker.take_latency() == 1000 and tracker.take_latency() is None
+    tracker.on_agent_state("listening", t0 + 25)
+    tracker.on_user_message_metrics(t0 + 19.5)  # late transcript after the agent already replied
+    assert tracker.on_agent_state("speaking", t0 + 40) is None  # no bogus 20 s sample

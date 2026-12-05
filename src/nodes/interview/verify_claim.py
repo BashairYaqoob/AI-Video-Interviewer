@@ -30,7 +30,7 @@ def verify_claim_node(state: InterviewState) -> dict:
         f"Wording: \"{probe}\""
     )
     directive, flags = guarded_directive(state, Directive(
-        node="verify_claim", kind="verify", question_text=probe, instruction=instruction,
+        node="verify_claim", kind="verify", question_text=probe, say=probe, instruction=instruction,
         question_id=question.id if question else ""))
     topic = question.id if question else "?"
     update = {

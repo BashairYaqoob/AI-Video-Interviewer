@@ -16,7 +16,7 @@
           PHASE 2: LIVE CALL                                            ▼
  candidate browser ◄──WebRTC──► LiveKit Cloud ◄──► agent worker (src/realtime/agent.py)
   TalkingHead 3D face              │                 Silero VAD: turns + barge-in
-  + HeadAudio lip-sync             │                 Gemini Live: native audio in/out (no auto-replies)
+  + HeadAudio lip-sync             │                 Deepgram STT ─► graph ─► Directive.say ─► Deepgram TTS
   (from the agent's audio)         │                 InterviewDriver ──► interview graph (SQLite checkpoint)
  recruiter (hidden) ◄──────────────┘                 TranscriptRecorder ──► transcript.json (every turn)
 ```
@@ -103,10 +103,23 @@ Tests: `test_dropped_call_resumes_at_last_node_from_sqlite` and
 
 ## Realtime design
 
-- **Gemini Live never decides what to say.** Its automatic activity detection is disabled, so it
-  cannot reply on its own. `Interviewer.on_user_turn_completed` passes the transcript to
-  `InterviewDriver` and raises `StopResponse`. The driver advances the graph and calls
-  `generate_reply(instructions=directive)`.
+- **The agent speaks exactly what the graph wrote.** The pipeline is a cascade: Deepgram nova-3
+  speech-to-text (with keyterms from the resume and repos, so "MindHaven" and "Supabase" are
+  heard correctly), then the graph, then Deepgram Aura-2 text-to-speech. Every directive carries
+  `say`, the exact sentence a node composed from the approved plan and already passed through the
+  banned-question guardrail. The agent plays it with `session.say()`. The one exception is
+  answering the candidate's own questions about the role: there Gemini text generates two or
+  three sentences from JD facts only. `on_user_turn_completed` raises `StopResponse`, so nothing
+  replies on its own. If `DEEPGRAM_API_KEY` is not set, the same Deepgram models run through
+  LiveKit Inference on the LiveKit project's credits.
+- **Why not Gemini Live** (the August design, and the first two test calls). In manual-turn mode
+  LiveKit sends Gemini an `activity_end` when the candidate stops, and Gemini answers that by
+  itself; `StopResponse` cannot cancel it. In test call 2 that produced questions that are not in
+  the plan ("When reviewing pull requests, what key things do you look for?", "Which repository
+  are you most proud of?", "Is the interview complete, or is there a problem?"), two responses
+  queued against each other, 1–2 minute waits, and **0 GitHub questions asked** in 12 minutes.
+  The cascade removes the second speaker entirely and makes the guardrail a guarantee rather
+  than a request, at the cost of the model's spontaneous phrasing.
 - **Answer assessment is local** (`src/agents/answer_assessor.py`, well under 1 ms): it counts
   numbers, technical terms, code identifiers, reasoning and ownership language, hedges, and
   anchors from the cited code. An LLM call here would cost a full round-trip on every turn.
@@ -115,8 +128,8 @@ Tests: `test_dropped_call_resumes_at_last_node_from_sqlite` and
 - **Barge-in.** LiveKit's Silero VAD runs locally. 0.4 s of candidate speech while the agent
   talks cancels the agent's speech handle and stops playout. The interrupted assistant message
   carries `interrupted=true`, and `TurnTracker` passes `interrupted_agent` into the graph, so
-  `transcript.json` marks that agent turn. A cough under 1.5 s is a false interruption and the
-  agent resumes. In the browser HeadAudio follows the audio, so the mouth stops when the audio stops.
+  `transcript.json` marks that agent turn. Resuming after a "false interruption" is disabled,
+  because it asks the model for an un-instructed reply. In the browser HeadAudio follows the audio, so the mouth stops when the audio stops.
 - **Silence.** `user_away_timeout = 15 s` (`SILENCE_TIMEOUT_S`). When nobody has spoken for 15 s
   and a question is pending, a `silence` event goes to `recovery`: "take your time, shall I
   rephrase?". A second silence is followed by moving on.
@@ -137,10 +150,11 @@ ___% of turns under 1.2 s, over ___ turns. *No number is given here yet because 
 been run with this version. The sandbox it was built in had no LiveKit or Gemini keys, and the
 brief asks for a measured number, not a guessed one.*
 
-**Expected budget** (to compare the measurement against, not a measurement): VAD end-of-turn
-`min_delay` 0.5 s, graph step + SQLite write about 5–15 ms, then Gemini Live time-to-first-audio.
-If p50 is over 1.2 s, the first knob is `endpointing.min_delay` (0.5 → 0.3 s), at the cost of
-cutting in on candidates who pause mid-sentence.
+**Expected budget** (to compare the measurement against, not a measurement): end-of-turn
+silence `ENDPOINTING_MIN_DELAY_S` 0.8 s, final transcript, graph step + SQLite write about
+5–15 ms, then Deepgram Aura-2 time-to-first-audio (no LLM in between for directed turns). If
+p50 is over 1.2 s, the first knob is `ENDPOINTING_MIN_DELAY_S` (0.8 → 0.5 s), at the cost of
+cutting in on candidates who pause mid-sentence; test call 1 at 0.5 s split answers into fragments.
 
 ## Avatar: why TalkingHead instead of Simli
 
@@ -179,6 +193,46 @@ Strong > Average > Weak, Bluffer < Average and Nervous ≈ Strong, after three d
 iterations. It still scores Average as no_hire instead of borderline, and that failure is
 reported rather than tuned away. The LLM scorer has not been run on the personas yet.
 
+## First live test (2026-11-28): what broke and what changed
+
+The first real call (9 min, transcript in `docs/evidence/2026-11-28_first_test_call_transcript.json`)
+exercised the whole stack and failed in instructive ways:
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| No interviewer voice in the browser | The 3D avatar failed to load, but `avatar.head` already existed, so the audio was routed into a lip-sync node that was never created; the muted `<audio>` element stayed muted | `avatar.ready` is set only when the model is on screen; any failure falls back to plain audio; lip-sync is optional; the UI shows *which* stage failed |
+| Answers transcribed in Devanagari / Gujarati / kana | Gemini Live auto-detects language per utterance | first `language="en-US"`; then Gemini Live was replaced by Deepgram STT with `language=en-US` |
+| `<noise>`, `.`, `nicht` answered questions and used up follow-ups | every final transcript advanced the graph | `clean_transcript()` drops noise tags and anything without a real word |
+| Answers split into fragments | 0.5 s end-of-turn silence | `ENDPOINTING_MIN_DELAY_S` = 0.8 s (trade-off: +0.3 s latency) |
+| Recruiter-injected question never asked | a hidden participant is not in the agent's participant list, so its data packets arrive with `participant=None`, and the agent rejected them | accept `topic="recruiter"` from anyone who is not a candidate |
+| Candidate heard their own voice twice | the monitor tab on the same PC played the candidate's audio back into their mic | monitor audio starts muted |
+| Candidate turns tagged with the *next* question; latency values repeated / 18 s | turns were recorded when Gemini's transcript arrived (after the graph had moved on); a mid-answer pause started the latency clock | the driver records each answer against the question it answers; the clock resets when the candidate resumes, and each sample is used once |
+| Agent said lines nobody directed | `resume_false_interruption` triggers an un-instructed model reply | disabled |
+| Transcript panel showed one line per interim word | each interim update was a new stream | lines are keyed by LiveKit segment id |
+
+Measured in that call (before the fixes, so indicative only): turns after the first minute took
+1.7–3.7 s from candidate stop to agent start, **above the 1.2 s target**. The 17–18 s values in the
+first minute were the measurement bug above, not real latency.
+
+### Test call 2 (same day): still two speakers
+
+After the fixes above, the avatar loaded and audio worked, but the report showed agent lines no
+graph node produced, waits of 1–2 minutes after the candidate finished, and 0 GitHub questions.
+Root cause and fix: see "Why not Gemini Live" under Realtime design. Also fixed: the female
+avatar spoke with a male voice (`TTS_VOICE` now follows `AVATAR_BODY`), and the casual
+cartoon-style default avatar was replaced with a business-dressed Avaturn model.
+
+### Test call 3 (2026-12-05): first run on the cascade pipeline
+
+The face, female voice and verbatim plan questions worked. `latency_report.py`: p50 1850 ms,
+p90 3417 ms over 6 turns (33% under 1.2 s), still above target. Three barge-ins in the first
+minute, one 3.8 s into the greeting: false interruptions from 0.4 s of any sound. Fixed: an
+interruption now needs 0.6 s *and* two recognised words (`INTERRUPT_MIN_*`). "MindHaven" was
+heard as "my cabin" because the STT keyterms only had the dashed repo name; distinctive name
+parts are now keyterms too. Each agent turn now stores a timing breakdown (`metrics`:
+end-of-turn wait, transcription delay, TTS first byte), so the next run shows where the 1.85 s goes.
+The scorer failure from this call is in prompts/ITERATION_NOTES.md (scorer v1 -> v2).
+
 ## Known limitations
 
 - **No live end-to-end run of this version yet.** Everything except the call itself is covered
@@ -187,10 +241,10 @@ reported rather than tuned away. The LLM scorer has not been run on the personas
 - **Gemini input transcription and code-switching:** Urdu-English speech has come back in
   Devanagari script (first live call log). The graph and scorer then see text the candidate
   wouldn't recognise, and quotes from those turns are hard to verify.
-- **Directive adherence is not guaranteed.** The voice model phrases each question itself, and
-  could reword a repo name or add a sentence. Mitigations: exact-name rules in the prompt, the
-  after-the-fact guardrail check on spoken text, and the transcript recording what was *actually*
-  said. Nothing blocks a bad utterance *before* it is spoken (that would need TTS-side filtering).
+- **Phrasing is templated.** Directed turns are spoken verbatim, so acknowledgements and probes
+  come from small fixed sets ("Got it.", "Can you give me one specific example…"). That is what
+  makes them guaranteed and fast, but it is less varied than an LLM-phrased turn. Only answers
+  to the candidate's own questions are LLM-generated, and those are re-checked after the fact.
 - **The answer assessor is a feature count.** It judges specificity, not correctness: a
   specific but wrong answer reads as strong for routing purposes. The final score comes from
   the LLM scorer, which judges correctness.

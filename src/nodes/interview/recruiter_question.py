@@ -15,6 +15,7 @@ def recruiter_question_node(state: InterviewState) -> dict:
     question = PlanQuestion(id=qid, text=text, competency="Recruiter question", source="jd",
                             source_reference="injected live by recruiter")
     directive = Directive(node="recruiter_question", kind="recruiter_question", question_text=text,
+                          say=f"One more question, from the hiring team. {text}",
                           question_id=qid,
                           instruction=f"Ask this question from the hiring team, in natural words: \"{text}\"")
     return {"injected_queue": rest, "current_question": question, "directive": directive,

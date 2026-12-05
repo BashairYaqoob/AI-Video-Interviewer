@@ -1,7 +1,7 @@
 """Node follow_up: the answer was shallow -> one deeper probe on the same topic (max 2 per topic)."""
 
 from src import config
-from src.nodes.interview._common import agent_turn, guarded_directive
+from src.nodes.interview._common import ack, agent_turn, guarded_directive
 from src.state import Directive, InterviewState
 
 PROBES = {
@@ -39,7 +39,7 @@ def follow_up_node(state: InterviewState) -> dict:
         + f"Suggested wording: \"{probe}\""
     )
     directive, flags = guarded_directive(state, Directive(
-        node="follow_up", kind="follow_up", question_text=probe, instruction=instruction,
+        node="follow_up", kind="follow_up", question_text=probe, say=f"{ack(state)} {probe}", instruction=instruction,
         question_id=question.id if question else ""))
     if directive is None:
         return {"guardrail_flags": state.guardrail_flags + flags, "directive": None,

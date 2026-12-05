@@ -18,9 +18,13 @@ export class InterviewerAvatar {
     this.source = null;
     this.speaking = false;
     this.lastEnded = 0;
+    this.ready = false;     // true only once the 3D model is on screen
+    this.lipsync = false;   // true only if HeadAudio loaded
+    this.stage = "starting";
   }
 
   async init(config, onProgress) {
+    this.stage = "3D engine";
     this.head = new TalkingHead(this.container, {
       ttsEndpoint: null,
       lipsyncModules: ["en"],
@@ -34,37 +38,49 @@ export class InterviewerAvatar {
       avatarSpeakingHeadMove: 0.5,
       lightAmbientIntensity: 2.2,
     });
+    this.stage = "avatar model (" + config.url + ")";
     await this.head.showAvatar({
       url: config.url,
       body: config.body || "F",
       avatarMood: config.mood || "neutral",
       lipsyncLang: config.lipsyncLang || "en",
+      ...(config.baseline ? { baseline: config.baseline } : {}),
     }, (ev) => {
       if (onProgress && ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
     });
 
     const ctx = this.head.audioCtx;
-    await ctx.audioWorklet.addModule(HEADAUDIO + "headworklet.min.mjs");
-    this.headaudio = new HeadAudio(ctx, {
-      visemeMinMs: 90,
-      parameterData: { vadGateActiveDb: -45, vadGateInactiveDb: -58 },
-    });
-    await this.headaudio.loadModel(HEADAUDIO + "model-en-mixed.bin");
-    this.headaudio.onvalue = (key, value) => {
-      const mt = this.head.mtAvatar[key];
-      if (mt) Object.assign(mt, { newvalue: value, needsUpdate: true });
-    };
-    this.headaudio.onstarted = () => {
-      this.speaking = true;
-      if (Date.now() - this.lastEnded > 400) {  // new sentence: look at the candidate, talk with hands
-        this.head.lookAtCamera(600);
-        if (Math.random() < 0.35) this.head.speakWithHands();
-      }
-    };
-    this.headaudio.onended = () => { this.speaking = false; this.lastEnded = Date.now(); };
-    this.head.opt.update = this.headaudio.update.bind(this.headaudio);
     this.delay = new DelayNode(ctx, { delayTime: 0.09 });
     this.delay.connect(ctx.destination);
+    this.ready = true;
+
+    // Lip-sync is optional: if it fails, the face still shows and the voice still plays.
+    try {
+      this.stage = "lip-sync worklet";
+      await ctx.audioWorklet.addModule(HEADAUDIO + "headworklet.min.mjs");
+      this.headaudio = new HeadAudio(ctx, {
+        visemeMinMs: 90,
+        parameterData: { vadGateActiveDb: -45, vadGateInactiveDb: -58 },
+      });
+      await this.headaudio.loadModel(HEADAUDIO + "model-en-mixed.bin");
+      this.headaudio.onvalue = (key, value) => {
+        const mt = this.head.mtAvatar[key];
+        if (mt) Object.assign(mt, { newvalue: value, needsUpdate: true });
+      };
+      this.headaudio.onstarted = () => {
+        this.speaking = true;
+        if (Date.now() - this.lastEnded > 400) {  // new sentence: look at the candidate, talk with hands
+          this.head.lookAtCamera(600);
+          if (Math.random() < 0.35) this.head.speakWithHands();
+        }
+      };
+      this.headaudio.onended = () => { this.speaking = false; this.lastEnded = Date.now(); };
+      this.head.opt.update = this.headaudio.update.bind(this.headaudio);
+      this.lipsync = true;
+    } catch (err) {
+      console.error("Lip-sync unavailable, avatar will not move its mouth:", err);
+    }
+    this.stage = "ready";
   }
 
   async resume() {
@@ -76,7 +92,7 @@ export class InterviewerAvatar {
     const ctx = this.head.audioCtx;
     if (this.source) this.source.disconnect();
     this.source = ctx.createMediaStreamSource(new MediaStream([mediaStreamTrack]));
-    this.source.connect(this.headaudio);
+    if (this.lipsync) this.source.connect(this.headaudio);
     this.source.connect(this.delay);
     return this.delay;  // recorder taps the delayed (what-you-hear) signal
   }

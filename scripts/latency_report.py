@@ -39,6 +39,13 @@ def main() -> int:
     print(f"interview {iid}: {len(values)} agent turns measured")
     print(f"  p50 {int(statistics.median(values))} ms | p90 {p90} ms | min {values[0]} ms | max {values[-1]} ms")
     print(f"  under 1200 ms: {100 * sum(v < 1200 for v in values) / len(values):.0f}% of turns")
+    parts = {}
+    for t in transcript.turns:
+        for key, value in t.metrics.items():
+            parts.setdefault(key, []).append(value * 1000)
+    if parts:
+        print("  where the time goes (median ms): " + " | ".join(
+            f"{k} {int(statistics.median(v))}" for k, v in parts.items()))
     print(f"  barge-ins: {len(interrupted)}" + (f" (first at {interrupted[0].timestamp_ms / 1000:.1f}s)" if interrupted else ""))
     for t in interrupted:
         m, s = divmod(t.timestamp_ms // 1000, 60)

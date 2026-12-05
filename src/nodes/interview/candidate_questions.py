@@ -19,6 +19,7 @@ def candidate_questions_node(state: InterviewState) -> dict:
     if state.phase != "candidate_qs":
         text = "We're nearly at time. What questions do you have for me about the role?"
         directive = Directive(node="candidate_questions", kind="invite_questions", question_text=text,
+                              say=f"Thanks for your answers. {text}",
                               instruction="Thank them briefly for their answers so far, then invite their questions about the role or the team.")
         return {"phase": "candidate_qs", "directive": directive, "current_question": None,
                 "follow_up_count": 0, "recovery_count": 0,

@@ -75,7 +75,8 @@ class Directive(BaseModel):
     kind: Literal["greet", "question", "follow_up", "verify", "recovery", "answer_candidate",
                   "invite_questions", "wrap_up", "recruiter_question"]
     question_text: str = ""  # the question being asked (guardrail-checked)
-    instruction: str = ""  # natural-language guidance for the voice model
+    say: str = ""  # the EXACT words the agent speaks (TTS); empty only for answer_candidate (LLM-generated)
+    instruction: str = ""  # guidance for the LLM, used only when `say` is empty
     question_id: str = ""
 
 

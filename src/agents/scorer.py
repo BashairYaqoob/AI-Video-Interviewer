@@ -28,7 +28,9 @@ from src.schemas import (
     CompetencyScore, GitHubEvidence, JobDescription, PlanQuestion, Resume, Scorecard, ScorerOutput, Transcript,
 )
 
-PROMPT = "scorer_v1"
+PROMPT = "scorer_v2"
+MIN_CONFIDENCE = 0.3  # below this a score is "not assessed", not evidence
+MIN_EVIDENCE_WORDS = 120  # fewer candidate words in answers than this: too little to recommend anything
 
 
 # --------------------------------------------------------------------------
@@ -61,17 +63,32 @@ def recommend(overall: float) -> str:
     return "borderline"
 
 
+def answer_words(transcript: Transcript) -> int:
+    """Words the candidate spoke in reply to actual questions (greeting / small talk excluded)."""
+    return sum(len(t.text.split()) for t in transcript.turns if t.speaker == "candidate" and t.question_id)
+
+
 def finalize(scores: list[CompetencyScore], transcript: Transcript, plan: list[PlanQuestion], *,
              candidate_name: str, role: str, strengths: list[str], concerns: list[str], reasoning: str,
              flags: list[str], scorer: str, interview_date: str | None = None) -> Scorecard:
+    not_assessed = [s.name for s in scores if s.confidence < MIN_CONFIDENCE]
+    scores = [s for s in scores if s.confidence >= MIN_CONFIDENCE]
+    if not_assessed:
+        concerns = concerns + [f"Not assessed (too little evidence): {', '.join(not_assessed)}"]
+    words = answer_words(transcript)
+    if words < MIN_EVIDENCE_WORDS:
+        flags = flags + [f"insufficient_evidence: only {words} words of answers to interview questions"]
+        concerns = concerns + ["Interview too short to support a hiring recommendation; re-interview."]
     weight = sum(s.confidence for s in scores)
     overall = round(sum(s.score * s.confidence for s in scores) / weight, 2) if weight else 0.0
     confidence = round(sum(s.confidence for s in scores) / len(scores), 2) if scores else 0.0
-    rec = recommend(overall) if scores else "borderline"
+    rec = recommend(overall) if scores and words >= MIN_EVIDENCE_WORDS else "borderline"
     if not scores:
         concerns = concerns + ["No competency could be scored with a verifiable transcript quote."]
     auto_reason = (f"Confidence-weighted overall {overall:.2f}/5 across {len(scores)} evidenced competencies "
                    f"(hire >= {config.HIRE_THRESHOLD}, no_hire < {config.NO_HIRE_THRESHOLD}).")
+    if words < MIN_EVIDENCE_WORDS:
+        auto_reason += f" Recommendation withheld (borderline): only {words} words of answers."
     return Scorecard(
         candidate_name=candidate_name, role=role,
         interview_date=interview_date or date.today().isoformat(),
@@ -139,8 +156,7 @@ class LLMScorer:
             feedback = ("These scores were REJECTED because their evidence_quote is not an exact substring of a "
                         "CANDIDATE turn: " + ", ".join(s.name for s in check.rejected) +
                         ". Re-score ONLY these competencies, copying quotes character for character from candidate "
-                        "turns. If there is no such evidence, give score 1 with confidence 0.2 and quote the closest "
-                        "candidate sentence verbatim.")
+                        "turns. If no candidate sentence is real evidence for a competency, OMIT that competency.")
             retry = self.llm.generate(PROMPT, self._context(transcript, plan, jd, resume, github,
                                                              [s.name for s in check.rejected], feedback), ScorerOutput)
             wanted = {s.name for s in check.rejected}

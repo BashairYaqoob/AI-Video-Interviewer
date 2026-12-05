@@ -10,8 +10,8 @@
 | Raw recording (8+ min, one take) | TODO link (unlisted) |
 | MCP proof | TODO `docs/mcp_claude_desktop.png` (screenshot of the tools in Claude Desktop) |
 | JD chosen | **1. Junior AI Engineer**, Northwind Labs (`inputs/jd.txt`) |
-| Avatar used | TalkingHead 3D (three.js) + HeadAudio audio-driven lip-sync, in-browser, free (replaced Simli) |
-| Stack | LiveKit Cloud + Agents · Gemini Live native audio · Silero VAD · LangGraph + SQLite · fastmcp · fpdf2 |
+| Avatar used | TalkingHead 3D (three.js), Avaturn business-dressed model, HeadAudio audio-driven lip-sync, in-browser, free (replaced Simli) |
+| Stack | LiveKit Cloud + Agents · Deepgram nova-3 STT + Aura-2 TTS · Gemini (prep, scoring, candidate Q&A) · Silero VAD · LangGraph + SQLite · fastmcp · fpdf2 |
 | Measured latency | TODO from `python scripts/latency_report.py`: p50 ___ ms, p90 ___ ms |
 | Barge-in timestamp | TODO `mm:ss` in the raw recording (`scripts/latency_report.py` lists every barge-in) |
 | Bonus attempted | Recruiter live-join (hidden monitor + inject question / pause / end) · Multi-candidate ranking (partial: MCP `compare_candidates`, no written calibration rationale) |

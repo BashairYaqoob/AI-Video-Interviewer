@@ -8,7 +8,7 @@ score is backed by a quote from the transcript.
 - **Prep (LangGraph):** parses the JD and resume, reads real source files and commits
   over the GitHub API, and plans 12 questions (≥3 verified against real code). It then
   **pauses** until a recruiter approves, edits or rejects the plan.
-- **Live call (LiveKit + Gemini Live + TalkingHead):** the AI greets the candidate by name,
+- **Live call (LiveKit + Deepgram speech + TalkingHead):** the AI greets the candidate by name,
   says it is an AI, and interviews for 8–12 min. It probes shallow answers (max 2 follow-ups
   per topic), raises difficulty after strong ones, asks "walk me through that commit" when an
   answer sounds bluffed, and recovers from silence or "can you repeat that?". It stops talking
@@ -24,8 +24,10 @@ prompt history: [prompts/ITERATION_NOTES.md](prompts/ITERATION_NOTES.md)
 
 ## Run it (4 steps)
 
-Needs Python 3.11+, a free [Gemini API key](https://aistudio.google.com/apikey) and a free
-[LiveKit Cloud](https://cloud.livekit.io) project. A GitHub token is optional but recommended.
+Needs Python 3.11+, a free [Gemini API key](https://aistudio.google.com/apikey), a free
+[LiveKit Cloud](https://cloud.livekit.io) project and a free [Deepgram](https://console.deepgram.com)
+key (speech in and out; without it LiveKit's small included credit is used). A GitHub token is
+optional but recommended.
 
 **1. Install**
 ```bash
