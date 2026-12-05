@@ -172,7 +172,13 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             await asyncio.sleep(8)  # let the goodbye play out
             done.set()
 
-        driver = InterviewDriver(graph, f"interview-{interview_id}", tracker, recorder, speak, cues.send, on_complete)
+        async def publish_progress(payload: dict) -> None:
+            # Section, question text and cited code for the candidate page (topic "interview").
+            await ctx.room.local_participant.publish_data(json.dumps(payload).encode(), reliable=True,
+                                                          topic="interview")
+
+        driver = InterviewDriver(graph, f"interview-{interview_id}", tracker, recorder, speak, cues.send, on_complete,
+                                 progress=publish_progress)
         interviewer.driver = driver
 
         @session.on("user_state_changed")
@@ -219,6 +225,17 @@ async def entrypoint(ctx: agents.JobContext) -> None:
             # A HIDDEN participant (the monitoring recruiter) is not in the room's participant list, so
             # packet.participant is None for them. Accept topic "recruiter" from anyone who is not a candidate.
             sender = packet.participant.identity if packet.participant else "(hidden recruiter)"
+            if packet.topic == "candidate" and sender.startswith("candidate-"):
+                # The candidate's "Repeat" and "I need a moment" buttons. Neither advances the graph.
+                try:
+                    kind = json.loads(packet.data.decode()).get("type")
+                except ValueError:
+                    return
+                if kind == "repeat":
+                    asyncio.create_task(driver.repeat())
+                elif kind == "moment":
+                    asyncio.create_task(driver.hold())
+                return
             if packet.topic != "recruiter" or sender.startswith("candidate-"):
                 return
             logger.info("recruiter message from %s: %s", sender, packet.data[:200])

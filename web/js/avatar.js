@@ -94,7 +94,20 @@ export class InterviewerAvatar {
     this.source = ctx.createMediaStreamSource(new MediaStream([mediaStreamTrack]));
     if (this.lipsync) this.source.connect(this.headaudio);
     this.source.connect(this.delay);
+    this.analyser = ctx.createAnalyser();   // drives the "Speaking" bars from the real voice level
+    this.analyser.fftSize = 512;
+    this.delay.connect(this.analyser);
     return this.delay;  // recorder taps the delayed (what-you-hear) signal
+  }
+
+  // 0..1 loudness of what the candidate hears right now.
+  level() {
+    if (!this.analyser) return 0;
+    const data = this._levelBuf ??= new Uint8Array(this.analyser.fftSize);
+    this.analyser.getByteTimeDomainData(data);
+    let sum = 0;
+    for (const v of data) sum += (v - 128) ** 2;
+    return Math.min(1, Math.sqrt(sum / data.length) / 40);
   }
 
   // Non-verbal cues sent by the agent on the "avatar" data channel (src/realtime/avatar.py).

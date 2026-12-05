@@ -3,11 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FirstRound Recruiter</title>
+  <title>Recruiter console · FirstRound</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/app.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/recruiter.css" />
   <script type="importmap">
   {
     "imports": {
@@ -20,31 +23,22 @@
   }
   </script>
 </head>
-<body>
-<header class="topbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>FirstRound <span class="muted" style="font-weight:500">· Recruiter</span></div>
-  <div id="health" class="row"></div>
-</header>
-<div class="console">
-  <aside class="sidebar">
-    <form id="newForm" class="drop">
-      <strong>New interview</strong>
-      <label class="field">Candidate resume (PDF, DOCX, TXT)<input type="file" name="resume" accept=".pdf,.docx,.txt,.md" required /></label>
-      <label class="field">Job description file (optional)<input type="file" name="jd" accept=".pdf,.docx,.txt,.md" /></label>
-      <label class="field">…or paste the JD<textarea name="jd_text" rows="3" placeholder="Leave both empty to use inputs/jd.txt"></textarea></label>
-      <button class="btn btn-primary" type="submit">Prepare interview</button>
-    </form>
-    <div class="list" id="list" aria-label="Interviews"></div>
-  </aside>
-  <main class="main" id="main">
-    <div class="card panel">
-      <h2>Interviews</h2>
-      <p class="muted" style="margin:0">Upload a resume to start. FirstRound parses it, reviews the candidate's real GitHub code,
-        and drafts 12 questions. <strong>Nothing reaches a candidate until you approve the plan.</strong></p>
-    </div>
-  </main>
-</div>
-<div id="toast" class="toast hidden" role="status"></div>
-<script type="module" src="/static/js/recruiter.js"></script>
+<body class="app">
+<a class="skip-link" href="#view">Skip to content</a>
+<aside class="app-nav" aria-label="Recruiter navigation">
+  <div class="app-nav-top">
+    <a class="brand brand-light" href="/recruiter" data-link aria-label="FirstRound recruiter overview"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#EEE9F7"/><path d="M14 12h15v4.2H18.8v4.6h8.6V25h-8.6v8H14z" fill="#492B52"/><circle cx="33" cy="12" r="5" fill="#8871C5"/></svg>FirstRound</a>
+    <button class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navLinks" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <nav id="navLinks" class="nav-links">
+    <a href="/recruiter" data-link data-nav="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>Overview</a>
+    <a href="/recruiter/scorecards" data-link data-nav="scorecards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Scorecards</a>
+    <a href="/recruiter/compare" data-link data-nav="compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V9M12 20V4M17 20v-8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Compare candidates</a>
+    <a href="/recruiter/new" data-link data-nav="new" class="nav-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>New interview</a>
+  </nav>
+  <div class="nav-foot" id="health" aria-label="Service status"></div>
+</aside>
+<main id="view" class="view" tabindex="-1"></main>
+<script type="module" src="/static/js/recruiter/app.js"></script>
 </body>
 </html>

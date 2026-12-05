@@ -39,6 +39,7 @@ class TurnTracker:
     interruptions: list[int] = field(default_factory=list)  # ms since start
     latencies_ms: list[int] = field(default_factory=list)
     _unclaimed_latency: int | None = None
+    hold_until: float = 0.0  # epoch seconds: candidate pressed "I need a moment", no silence recovery until then
 
     def ms(self, t: float | None = None) -> int:
         return int(((t or now_s()) - self.started_at) * 1000)
@@ -89,7 +90,12 @@ class TurnTracker:
 
     def should_fire_silence(self) -> bool:
         """Silence recovery only when we are waiting for an answer and nobody is talking."""
-        return self.awaiting_answer and not self.agent_speaking and not self.user_speaking
+        return (self.awaiting_answer and not self.agent_speaking and not self.user_speaking
+                and now_s() >= self.hold_until)
+
+    def hold(self, seconds: float) -> None:
+        """Candidate asked for time to think: suppress silence recovery for ``seconds``."""
+        self.hold_until = now_s() + seconds
 
     # -- reporting ----------------------------------------------------------
     def latency_summary(self) -> dict:

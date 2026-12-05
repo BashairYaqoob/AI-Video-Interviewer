@@ -49,10 +49,33 @@ resume (the JD defaults to `inputs/jd.txt`) and review the 12 questions. Approve
 reject with a note. The CLI does the same: `python scripts/run_prep.py`.
 
 **4. Interview.** Send the candidate link shown in the console
-(`http://127.0.0.1:8000/?interview=<id>`). When the call ends, the scorecard and
-`report.pdf` appear in the console and in `output/`.
+(`http://127.0.0.1:8000/interview/<id>`; older `/?interview=<id>` links still work). When the
+call ends, the scorecard and `report.pdf` appear in the console and in `output/`.
 
-Offline checks (no keys needed): `pytest` (90 tests) and `python evals/run_evals.py`.
+Offline checks (no keys needed): `pytest` (99 tests) and `python evals/run_evals.py`.
+
+**See the UI without a call:** `python scripts/seed_demo.py --out output-demo`, then start the
+server with `FIRSTROUND_OUTPUT_DIR=output-demo`. This loads the five synthetic eval personas,
+labelled "Eval persona" everywhere, so the overview, scorecards and comparison have data.
+`DEMO_VIDEO_URL=<link>` shows the "Play the demo video" button on the landing page.
+
+## Web app
+
+| Page | What it does |
+|---|---|
+| `/` | Landing page: one annotated interview moment, how it works, what is enforced in code, architecture |
+| `/interview/<id>` | Candidate lobby (camera, mic, speaker test, consent), call with the 3D interviewer, section progress, current question with the code it cites, captions, Repeat question / I need a moment buttons, end screen with an optional rating |
+| `/recruiter` | Overview: stat strip, searchable candidate table, recent activity, CSV export |
+| `/recruiter/new` | Upload resume + JD |
+| `/recruiter/interviews/<id>/plan` | Plan review: reorder (drag or arrows), edit, add, remove; grounding check and "why this question" per question; skills gap; approve / save edits / reject with a note |
+| `…/profile` | Parsed resume, claimed vs verified vs missing matrix, GitHub repositories reviewed |
+| `…/live` | Silent monitor: both video tiles, live transcript, phase and routing decisions, inject / pause / resume / end |
+| `…/scorecard` | Score, recommendation, confidence; every verified quote is a footnote that jumps to the transcript turn; needs-review and not-assessed sections |
+| `…/transcript` | Full transcript with timestamps, interruptions and optional routing steps |
+| `/recruiter/compare` | 2–4 scored candidates per competency with their strongest quote |
+
+Light theme only, vanilla HTML/CSS/ES modules with no build step. Design tokens are in
+`web/css/tokens.css`; the design rationale is in [docs/design/redesign-proposal.md](docs/design/redesign-proposal.md).
 
 ## MCP server (Claude Desktop)
 
@@ -91,7 +114,9 @@ src/
 mcp_server/server.py    MCP server (stdio)
 prompts/                every prompt, versioned, + ITERATION_NOTES.md
 evals/                  personas/, run_evals.py, results.md
-web/                    candidate call page + recruiter console (TalkingHead avatar)
+web/                    index.html (landing), interview.html (candidate), recruiter.html (app),
+                        css/ tokens + components + per-page, js/ui.js helpers, js/recruiter/ pages
+scripts/seed_demo.py    load the synthetic eval personas so the UI has data to show
 inputs/                 jd.txt, resume.pdf
 output/                 prep/*.json, transcript.json, scorecard.json, report.pdf (+ interviews/ archive)
 ```

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Your interview · FirstRound</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/room.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+      "talkinghead": "https://cdn.jsdelivr.net/npm/@met4citizen/talkinghead@1.8.2/modules/talkinghead.mjs",
+      "headaudio": "https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/headaudio.min.mjs",
+      "livekit-client": "https://cdn.jsdelivr.net/npm/livekit-client@2.15.8/dist/livekit-client.esm.mjs"
+    }
+  }
+  </script>
+</head>
+<body class="room-page">
+
+<!-- ============================================================ lobby -->
+<div id="lobby" class="lobby-page">
+  <header class="lobby-top">
+    <a class="brand" href="/" aria-label="FirstRound home"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#492B52"/><path d="M14 12h15v4.2H18.8v4.6h8.6V25h-8.6v8H14z" fill="#EEE9F7"/><circle cx="33" cy="12" r="5" fill="#8871C5"/></svg>FirstRound</a>
+  </header>
+  <main class="lobby" aria-labelledby="hello">
+    <section class="lobby-devices sheet">
+      <div class="preview">
+        <video id="preview" autoplay muted playsinline aria-label="Your camera preview"></video>
+        <div id="previewEmpty" class="preview-empty"><span>Camera preview appears here</span></div>
+      </div>
+      <ul class="checks" aria-label="Device checks">
+        <li id="chkCam" data-state="wait"><span class="chk-icon" aria-hidden="true"></span><div><b>Camera</b><span class="chk-text">Waiting for permission</span></div></li>
+        <li id="chkMic" data-state="wait"><span class="chk-icon" aria-hidden="true"></span><div><b>Microphone</b><span class="chk-text">Say something to test it</span><div class="meter" aria-hidden="true"><i id="micLevel"></i></div></div></li>
+        <li id="chkSpk" data-state="idle"><span class="chk-icon" aria-hidden="true"></span><div><b>Speakers or headphones</b><span class="chk-text">Play a short sample of the interviewer's voice</span></div>
+          <button id="speakerBtn" class="btn btn-sm" type="button"></button></li>
+        <li id="chkNet" data-state="wait"><span class="chk-icon" aria-hidden="true"></span><div><b>Interview room</b><span class="chk-text">Checking the link</span></div></li>
+      </ul>
+    </section>
+
+    <section class="lobby-info">
+      <p class="eyebrow" id="roleLine">First-round interview</p>
+      <h1 id="hello">Welcome</h1>
+      <p class="lobby-lede">You'll talk with <strong>Alex, an AI interviewer</strong>, for about ten minutes. Your recruiter approved every question beforehand.</p>
+      <ol class="agenda" aria-label="What the interview covers">
+        <li>Your experience and projects</li>
+        <li>A few fundamentals for the role</li>
+        <li>Questions about code in your GitHub</li>
+        <li>A short scenario, then your questions</li>
+      </ol>
+      <div class="tips quiet-panel">
+        <div class="tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3" stroke="currentColor" stroke-width="2" fill="none"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="2" fill="none"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>Headphones help, so the interviewer doesn't hear itself.</span></div>
+        <div class="tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span>You can interrupt at any time. There's also a <b>Repeat question</b> button and an <b>I need a moment</b> button.</span></div>
+        <div class="tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5 9 17.5 20 6.5" stroke="currentColor" stroke-width="2.2" fill="none"/></svg><span>Pauses and restarts are fine. You're scored on what you say, not how smoothly.</span></div>
+      </div>
+      <label class="check consent"><input type="checkbox" id="consent" />
+        <span>I agree that this interview is recorded and transcribed, and that the recording and an AI-generated assessment are shared with the hiring team for review.</span></label>
+      <button id="joinBtn" class="btn btn-primary join" disabled>Join interview</button>
+      <p id="lobbyMsg" class="lobby-msg" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+</div>
+
+<!-- ============================================================ call -->
+<div id="room" class="call hidden">
+  <header class="call-top">
+    <a class="brand brand-compact" href="/" aria-label="FirstRound"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#492B52"/><path d="M14 12h15v4.2H18.8v4.6h8.6V25h-8.6v8H14z" fill="#EEE9F7"/><circle cx="33" cy="12" r="5" fill="#8871C5"/></svg><span>FirstRound</span></a>
+    <span class="call-role" id="callRole"></span>
+    <div class="progress" aria-live="polite">
+      <div class="progress-label"><span id="sectionLabel">Introduction</span> <span class="muted" id="sectionCount">Section 1 of 6</span></div>
+      <div class="progress-segs" id="progressSegs" aria-hidden="true"></div>
+    </div>
+    <div class="timer"><span id="timer" class="num">00:00</span><span class="muted timer-of">of about 10 min</span></div>
+    <button id="endTop" class="btn btn-danger btn-sm end-top">End</button>
+  </header>
+
+  <main class="call-main">
+    <section class="stage" aria-label="AI interviewer">
+      <div id="avatar" class="avatar"></div>
+      <div id="avatarLoading" class="avatar-loading"><span class="spinner"></span><span id="avatarLoadingText">Loading the interviewer…</span></div>
+      <span id="recChip" class="badge badge-danger rec-chip hidden"><span class="dot"></span>Recording locally</span>
+      <div class="self-pip" id="selfPip">
+        <video id="selfView" autoplay muted playsinline aria-label="Your camera"></video>
+        <span class="self-initials" id="selfInitials" aria-hidden="true"></span>
+      </div>
+      <div id="caption" class="caption hidden" aria-hidden="true"></div>
+      <div id="statePanel" class="state-panel" data-state="initializing" role="status" aria-live="polite">
+        <div class="state-viz" aria-hidden="true">
+          <span class="viz-bars"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="viz-ring"></span>
+        </div>
+        <div><div class="state-title" id="stateTitle">Connecting</div><div class="state-text" id="stateText">Alex is joining the call</div></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="qcard sheet" id="qcard" aria-label="Current question" hidden>
+        <div class="qcard-head"><span class="eyebrow">Current question</span><span id="qSource"></span></div>
+        <p class="said qtext" id="qText"></p>
+        <div id="qCode" hidden><div class="code-path" id="qPath"></div><pre class="code-block" id="qSnippet"></pre></div>
+      </section>
+      <section class="convo sheet" aria-label="Conversation">
+        <div class="convo-head"><span class="eyebrow">Conversation</span></div>
+        <div id="log" class="log" aria-live="off"></div>
+      </section>
+    </aside>
+  </main>
+
+  <nav class="controls" aria-label="Call controls">
+    <button id="micBtn" class="ctl" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="ctl-label">Mute</span><kbd>M</kbd></button>
+    <button id="camBtn" class="ctl" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="m16 10 5-3v10l-5-3z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg><span class="ctl-label">Camera</span><kbd>V</kbd></button>
+    <button id="capBtn" class="ctl" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M7 13h4M13 13h4M7 16h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="ctl-label">Captions</span><kbd>C</kbd></button>
+    <button id="repeatBtn" class="ctl ctl-help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="ctl-label"><span class="long">Repeat question</span><span class="short">Repeat</span></span><kbd>R</kbd></button>
+    <button id="momentBtn" class="ctl ctl-help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="ctl-label"><span class="long">I need a moment</span><span class="short">A moment</span></span><kbd>P</kbd></button>
+    <button id="recBtn" class="ctl ctl-rec" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg><span class="ctl-label">Record a copy</span></button>
+    <span class="ctl-gap"></span>
+    <button id="leaveBtn" class="btn btn-danger end-btn">End interview</button>
+  </nav>
+</div>
+
+<!-- ============================================================ done -->
+<div id="done" class="done-page hidden">
+  <header class="lobby-top">
+    <a class="brand" href="/" aria-label="FirstRound home"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#492B52"/><path d="M14 12h15v4.2H18.8v4.6h8.6V25h-8.6v8H14z" fill="#EEE9F7"/><circle cx="33" cy="12" r="5" fill="#8871C5"/></svg>FirstRound</a>
+  </header>
+  <main class="done-sheet sheet sheet-raised" aria-labelledby="doneTitle">
+    <h1 id="doneTitle">Thank you, that's the interview done.</h1>
+    <p id="doneLede" class="muted">Your answers have been saved.</p>
+    <ol class="next-steps">
+      <li><b>Your answers are scored against the job's requirements.</b> Every score must quote something you actually said.</li>
+      <li><b>A recruiter reads the scorecard and your transcript.</b> The AI recommends; a person decides.</li>
+      <li><b>The hiring team gets back to you</b> with next steps.</li>
+    </ol>
+    <a id="downloadRec" class="btn btn-secondary hidden" download="firstround-interview.webm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Download your recording</a>
+    <form id="feedback" class="feedback">
+      <fieldset>
+        <legend>How was the interview experience? <span class="muted">(optional, not shared with the scorer)</span></legend>
+        <div class="stars" role="radiogroup" aria-label="Rating from 1 to 5">
+          <label><input type="radio" name="rating" value="1" /><span>1</span></label>
+          <label><input type="radio" name="rating" value="2" /><span>2</span></label>
+          <label><input type="radio" name="rating" value="3" /><span>3</span></label>
+          <label><input type="radio" name="rating" value="4" /><span>4</span></label>
+          <label><input type="radio" name="rating" value="5" /><span>5</span></label>
+        </div>
+        <div class="scale-labels muted"><span>Poor</span><span>Excellent</span></div>
+      </fieldset>
+      <label class="field">Anything we should improve? <textarea name="comment" class="input" rows="2" maxlength="500"></textarea></label>
+      <button class="btn btn-primary" type="submit">Send feedback</button>
+      <p id="feedbackMsg" class="muted" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</div>
+
+<script type="module" src="/static/js/call.js"></script>
+</body>
+</html>

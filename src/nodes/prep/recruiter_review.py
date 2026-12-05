@@ -65,6 +65,7 @@ def recruiter_review_node(state: PrepState, config) -> dict:
         "interview_id": state.interview_id,
         "questions": [q.model_dump() for q in state.plan.questions],
         "github_grounded_count": state.plan.github_grounded_count,
+        "grounding_checks": [c.model_dump() for c in state.plan.grounding_checks],
         "issues": state.planner_feedback,
         "error": state.review_error,
     }) or {}

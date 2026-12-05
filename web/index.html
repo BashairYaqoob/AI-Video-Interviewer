@@ -3,96 +3,132 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FirstRound Interview</title>
+  <title>FirstRound · AI first-round interviews that show their work</title>
+  <meta name="description" content="FirstRound interviews candidates on video, asks about the code in their GitHub, and gives your team a scorecard where every score links to what the candidate actually said." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/app.css" />
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
-      "talkinghead": "https://cdn.jsdelivr.net/npm/@met4citizen/talkinghead@1.8.2/modules/talkinghead.mjs",
-      "headaudio": "https://cdn.jsdelivr.net/npm/@met4citizen/headaudio@1.1.0/dist/headaudio.min.mjs",
-      "livekit-client": "https://cdn.jsdelivr.net/npm/livekit-client@2.15.8/dist/livekit-client.esm.mjs"
-    }
-  }
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=Literata:opsz,wght@7..72,400;7..72,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/components.css" />
+  <link rel="stylesheet" href="/static/css/landing.css" />
 </head>
 <body>
-<div class="call-shell">
-  <header class="topbar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>FirstRound</div>
-    <div class="row">
-      <span id="timer" class="chip mono hidden">00:00</span>
-      <span id="agentState" class="chip hidden"><span class="dot"></span><span>Connecting</span></span>
-    </div>
-  </header>
+<a class="skip-link" href="#main">Skip to content</a>
 
-  <!-- 1. lobby: device check + consent -->
-  <main id="lobby" class="lobby">
-    <section class="card lobby-card">
-      <div class="lobby-preview"><video id="preview" autoplay muted playsinline></video></div>
-      <div class="lobby-body">
-        <div>
-          <p class="muted" id="roleLine" style="margin:0 0 4px">First-round interview</p>
-          <h1 id="hello">Welcome</h1>
+<header class="site-nav">
+  <div class="wrap nav-row">
+    <a class="brand" href="/" aria-label="FirstRound home"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="10" fill="#492B52"/><path d="M14 12h15v4.2H18.8v4.6h8.6V25h-8.6v8H14z" fill="#EEE9F7"/><circle cx="33" cy="12" r="5" fill="#8871C5"/></svg>FirstRound</a>
+    <nav aria-label="Page sections" class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#architecture">Architecture</a>
+      <a href="https://github.com/BashairYaqoob/AI-Video-Interviewer">GitHub</a>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="/recruiter">Open recruiter console</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h1 id="hero-title">First-round interviews that show their work.</h1>
+      <p class="lede">FirstRound interviews candidates on video, asks about the code in their GitHub, and gives your team a scorecard where every score links to what the candidate actually said.</p>
+      <div class="btn-group">
+        <a class="btn btn-primary" href="/recruiter">Open recruiter console</a>
+        <a class="btn btn-secondary" href="https://github.com/BashairYaqoob/AI-Video-Interviewer/blob/main/evals/results.md">Read the evaluation results</a>
+        <a class="btn btn-quiet" id="demoVideo" href="#" hidden>Play the demo video</a>
+      </div>
+      <p class="hero-note">Recruiter approval before every interview. The AI tells candidates it is an AI.</p>
+    </div>
+
+    <figure class="manuscript" aria-label="An annotated moment from an interview">
+      <div class="sheet sheet-raised page">
+        <div class="speaker-row">
+          <img src="/static/img/interviewer.webp" alt="Alex, the AI interviewer: a 3D avatar in a grey blazer" width="64" height="64" />
+          <div>
+            <div class="who">Alex, AI interviewer</div>
+            <div class="where">GitHub deep-dive · question 4 of 8</div>
+          </div>
+          <span class="badge badge-plum speaking"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>Speaking</span>
         </div>
-        <p class="muted" style="margin:0">You'll talk with an <strong>AI interviewer</strong> for about ten minutes:
-          your projects, a few role fundamentals, some questions about your GitHub code, and time for your questions.</p>
-        <ol class="steps">
-          <li>Use headphones if you can, so the AI doesn't hear itself.</li>
-          <li>You can interrupt at any time. It will stop and listen.</li>
-          <li>Say "can you repeat that?" whenever you need to.</li>
-        </ol>
-        <label class="field">Microphone level <div class="meter" aria-hidden="true"><i id="micLevel"></i></div></label>
-        <label class="check"><input type="checkbox" id="consent" />
-          <span>I agree that this interview is recorded and transcribed, and that the recording and an AI-generated
-            assessment are shared with the hiring team for review.</span></label>
-        <button id="joinBtn" class="btn btn-primary" disabled>Join interview</button>
-        <p id="lobbyMsg" class="muted" style="margin:0;font-size:13px"></p>
+        <p class="said q">In doc-qa-bot, <span class="code-inline">app/ingest.py</span> uses chunk_size 800 with chunk_overlap 120. Why those values?</p>
+        <pre class="code-block">splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=120)</pre>
+        <div class="answer">
+          <div class="who">Sam, candidate</div>
+          <p class="said">It came out of that 40-question eval. The 120 overlap is about 15 percent; <mark>I added it because answers were getting cut at section boundaries</mark><sup class="fn">1</sup>.</p>
+        </div>
       </div>
-    </section>
-  </main>
+      <aside class="margin" aria-label="Margin notes">
+        <div class="note"><div class="note-title ok"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.2 4.8 9 10 3" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>Grounded</div><p>Snippet verified in the candidate's repo before the plan was approved.</p></div>
+        <div class="note"><div class="note-title"><sup class="fn">1</sup> Technical depth 5/5</div><p>Quote found verbatim in the transcript at 02:40.</p></div>
+        <div class="note dashed"><div class="note-title">No follow-up needed</div><p>Specific, measured answer. Next question will be harder.</p></div>
+        <p class="sample">Sample from a synthetic eval persona.</p>
+      </aside>
+    </figure>
+  </section>
 
-  <!-- 2. call -->
-  <main id="room" class="room hidden">
-    <section class="stage" aria-label="AI interviewer">
-      <div id="avatar"></div>
-      <div id="avatarLoading" class="loading">Loading interviewer…</div>
-      <div class="stage-top">
-        <span class="chip live"><span class="dot"></span>AI interviewer</span>
-        <span id="recChip" class="chip no_hire hidden"><span class="dot"></span>REC</span>
-      </div>
-      <div id="caption" class="caption hidden" aria-live="polite"></div>
-      <div class="self-view"><video id="selfView" autoplay muted playsinline></video></div>
-      <div class="controls">
-        <button id="micBtn" class="btn btn-icon" title="Mute microphone" aria-label="Mute microphone">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-        <button id="camBtn" class="btn btn-icon" title="Turn camera off" aria-label="Turn camera off">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
-        <button id="recBtn" class="btn btn-icon" title="Record this call locally" aria-label="Record this call locally">
-          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></button>
-        <button id="leaveBtn" class="btn btn-danger">Leave</button>
-      </div>
-    </section>
-    <aside class="side">
-      <div class="card"><div class="muted" style="font-size:13px">Live transcript</div></div>
-      <div id="log" class="card log"></div>
-    </aside>
-  </main>
-
-  <!-- 3. done -->
-  <main id="done" class="end-screen hidden">
-    <div class="card">
-      <h2 style="margin:0">Thank you!</h2>
-      <p class="muted" style="margin:0">The interview is over. The hiring team will review it and get back to you with next steps.</p>
-      <a id="downloadRec" class="btn hidden" download="firstround-interview.webm">Download your recording</a>
+  <section id="how" class="band" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title">From resume to defensible decision in three steps</h2>
+      <ol class="steps">
+        <li><span class="step-n" aria-hidden="true">1</span><h3>Upload the resume and job description</h3><p>FirstRound reads both, finds the candidate's GitHub, and reviews their real source files and commits.</p></li>
+        <li><span class="step-n" aria-hidden="true">2</span><h3>Approve the interview plan</h3><p>Twelve questions, each with its source and the code it cites. Edit, reorder or reject with a note. Nothing runs until you approve.</p></li>
+        <li><span class="step-n" aria-hidden="true">3</span><h3>Interview, then read the evidence</h3><p>A ten-minute video interview that adapts to each answer, followed by a scorecard, full transcript and PDF report.</p></li>
+      </ol>
     </div>
-  </main>
-</div>
-<div id="toast" class="toast hidden" role="status"></div>
-<script type="module" src="/static/js/call.js"></script>
+  </section>
+
+  <section id="evidence" class="wrap section" aria-labelledby="evidence-title">
+    <div class="section-head">
+      <h2 id="evidence-title">Built to be checked, not trusted</h2>
+      <p class="muted">Every claim below is enforced in code and covered by tests in the repository.</p>
+    </div>
+    <dl class="claims">
+      <div><dt>Questions from their actual code</dt><dd>At least three questions quote a real file or commit, checked against the fetched repository before a human sees the plan.</dd></div>
+      <div><dt>No score without a quote</dt><dd>A score is rejected unless its quote appears word for word in something the candidate said. Thin evidence means "not assessed", not a low score.</dd></div>
+      <div><dt>Nervous is not the same as weak</dt><dd>Pauses, restarts and apologies are not penalised. In our evals a nervous but correct candidate scored 3.70 next to a confident one at 4.05.</dd></div>
+      <div><dt>Questions it will never ask</dt><dd>Age, gender, family, religion, nationality, health, salary history and politics are blocked before anything is spoken, including questions a recruiter adds live.</dd></div>
+      <div><dt>A human approves every plan</dt><dd>The interview cannot start until a recruiter approves, edits or rejects the AI's questions.</dd></div>
+      <div><dt>It probes, then moves on</dt><dd>Shallow answers get up to two follow-ups, confident answers that never touch the code get "walk me through that file", strong answers raise the difficulty.</dd></div>
+    </dl>
+  </section>
+
+  <section id="architecture" class="band band-ivory" aria-labelledby="arch-title">
+    <div class="wrap">
+      <div class="section-head row">
+        <h2 id="arch-title">How it is built</h2>
+        <a href="https://github.com/BashairYaqoob/AI-Video-Interviewer/blob/main/ARCHITECTURE.md">Architecture notes and measured latency</a>
+      </div>
+      <div class="lanes">
+        <div class="lane"><h3>Prep · LangGraph</h3><ul>
+          <li>Resume + JD parsing · Gemini</li><li>GitHub REST: files, commits, cadence</li><li>Gap analysis → 12-question plan</li><li>Grounding validator (retries)</li><li>Recruiter approval · <code>interrupt()</code></li></ul></div>
+        <div class="lane"><h3>Live call · LiveKit</h3><ul>
+          <li>Browser: TalkingHead 3D + HeadAudio lip-sync</li><li>Silero VAD: turns and barge-in</li><li>Deepgram nova-3 speech to text</li><li>Interview graph · 15 nodes · SQLite resume</li><li>Deepgram Aura-2 voice (exact, checked lines)</li></ul></div>
+        <div class="lane"><h3>Scoring and review</h3><ul>
+          <li>Transcript with timestamps and interruptions</li><li>Gemini scorer → evidence check</li><li>scorecard.json · report.pdf</li><li>MCP server: 8 tools for Claude Desktop</li><li>Recruiter console and live monitor</li></ul></div>
+      </div>
+      <p class="why">Why speech is not Gemini Live: in testing, the realtime model answered on its own whenever the candidate paused, competing with the interview plan. Speech now runs through Deepgram, so the interviewer only ever says lines the graph wrote and the guardrail checked.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-row">
+    <span class="foot-brand">FirstRound</span>
+    <span>Built for AI Season by Bashair Yaqoob</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/BashairYaqoob/AI-Video-Interviewer">Source on GitHub</a>
+    <a href="https://github.com/BashairYaqoob/AI-Video-Interviewer/blob/main/evals/results.md">Evaluation results</a>
+  </div>
+</footer>
+
+<script type="module">
+  // The demo-video button stays hidden until DEMO_VIDEO_URL is set on the server.
+  try {
+    const cfg = await fetch("/api/config").then((r) => r.json());
+    if (cfg.demo_video_url) { const a = document.getElementById("demoVideo"); a.href = cfg.demo_video_url; a.hidden = false; }
+  } catch { /* server offline: keep it hidden */ }
+</script>
 </body>
 </html>

@@ -33,6 +33,7 @@ from fastmcp.exceptions import ToolError  # noqa: E402
 from src.agents.finalize_interview import score_interview as run_scoring  # noqa: E402
 from src.agents.report import build_report  # noqa: E402
 from src.agents.scorer import finalize  # noqa: E402
+from src.compare import compare_candidates as shared_compare  # noqa: E402
 from src.guardrails.evidence_check import quote_in_transcript  # noqa: E402
 from src.schemas import (  # noqa: E402
     CompetencyScore, GapAnalysis, GitHubEvidence, QuestionPlan, Resume, Scorecard, Transcript,
@@ -192,18 +193,8 @@ def score_interview(interview_id: str, scorer: Literal["llm", "baseline"] = "llm
 @mcp.tool
 def compare_candidates(role: Optional[str] = None) -> list[dict]:
     """Leaderboard of scored candidates (optionally for one role), best first, with each one's top evidence."""
-    store = _store()
-    rows = []
-    for item in store.list_interviews():
-        if not item["has_scorecard"] or (role and role.lower() not in (item.get("role") or "").lower()):
-            continue
-        card = store.load_model(item["interview_id"], "scorecard.json", Scorecard)
-        best = max(card.competencies, key=lambda c: c.score * c.confidence, default=None)
-        rows.append({"interview_id": item["interview_id"], "candidate_name": card.candidate_name, "role": card.role,
-                     "overall_score": card.overall_score, "recommendation": card.recommendation,
-                     "confidence": card.confidence,
-                     "best_evidence": f"{best.name} {best.score}/5: \"{best.evidence_quote}\"" if best else ""})
-    return sorted(rows, key=lambda r: r["overall_score"], reverse=True)
+    keep = ("interview_id", "candidate_name", "role", "overall_score", "recommendation", "confidence", "best_evidence")
+    return [{k: row[k] for k in keep} for row in shared_compare(_store(), role)]
 
 
 if __name__ == "__main__":

@@ -1,0 +1,92 @@
+/* FirstRound design tokens. One light theme: soft lavender ground, white sheets, plum ink.
+   Contrast notes (WCAG 2.2 AA) are next to every colour that carries text. */
+:root {
+  /* colour: surfaces */
+  --ground: #EEE9F7;        /* page background (soft lavender) */
+  --surface: #FFFFFF;       /* sheets, tables, cards */
+  --ivory: #FAF7F2;         /* quiet fills: chips, tags, side panels, selected rows */
+  --highlight: #E3DBF3;     /* highlighter laid over quoted evidence */
+
+  /* colour: brand */
+  --plum: #492B52;          /* nav, primary actions, headings. White on it: 12.0:1 */
+  --plum-hover: #5B3866;
+  --plum-deep: #3A2142;
+  --lavender: #8871C5;      /* fills, progress, focus ring. 4.0:1: never body text */
+  --lavender-ink: #6A52AE;  /* links, selected text. 5.1:1 on --ground, 5.7:1 on white */
+  --mauve: #B69ABF;         /* decorative only */
+
+  /* colour: text */
+  --ink: #292432;           /* body text. 13.4:1 on --ground */
+  --ink-2: #6B6574;         /* secondary text. 4.7:1 on --ground, 5.3:1 on white */
+
+  /* colour: lines */
+  --rule: #E4DDEA;          /* dividers */
+  --edge: #CFC4DB;          /* button and chip outlines */
+  --field: #8F859C;         /* input edges: 3.3:1, meets the 3:1 rule for controls */
+
+  /* colour: status (fill / text) */
+  --success: #43876A;  --success-ink: #2F6B51;  --success-tint: #E6F1EC;
+  --warning: #C28B47;  --warning-ink: #8A5A1C;  --warning-tint: #FBF1E3;
+  --danger:  #A8443D;  --danger-ink:  #A8443D;  --danger-tint:  #F8E9E7;  --danger-edge: #E5C3BF;
+
+  /* type */
+  --font-ui: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-said: "Literata", Georgia, "Times New Roman", serif;   /* only for words people said */
+  --font-code: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --text-hero: clamp(38px, 5vw, 56px);
+  --text-h1: clamp(28px, 3.2vw, 36px);
+  --text-h2: 24px;
+  --text-h3: 18px;
+  --text-body: 16px;
+  --text-small: 14px;
+  --text-caption: 13px;
+
+  /* space: 4-pt scale */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px;
+
+  /* shape */
+  --r-control: 8px;
+  --r-sheet: 12px;
+  --r-badge: 999px;
+  --shadow-sheet: 0 1px 2px rgba(41, 36, 50, .05), 0 8px 24px -12px rgba(73, 43, 82, .18);
+  --shadow-pop: 0 12px 40px -12px rgba(41, 36, 50, .35);
+
+  /* motion */
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --t-fast: 160ms;
+  --t-slow: 320ms;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 var(--text-body)/1.55 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4 { margin: 0; color: var(--plum); font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: var(--text-h1); letter-spacing: -0.02em; }
+h2 { font-size: var(--text-h2); }
+h3 { font-size: var(--text-h3); }
+p { margin: 0; text-wrap: pretty; }
+a { color: var(--lavender-ink); text-underline-offset: 3px; }
+a:hover { color: var(--plum); }
+img, video, svg { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+::selection { background: var(--highlight); }
+:focus-visible { outline: 2px solid var(--lavender); outline-offset: 2px; border-radius: 4px; }
+[hidden], .hidden { display: none !important; }
+.said { font-family: var(--font-said); }
+code, pre, .code { font-family: var(--font-code); font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip-link { position: absolute; left: var(--s4); top: -60px; background: var(--plum); color: #fff; padding: var(--s2) var(--s4); border-radius: var(--r-control); z-index: 100; }
+.skip-link:focus { top: var(--s3); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}
