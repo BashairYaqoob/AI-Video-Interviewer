@@ -273,7 +273,8 @@ function showProgress(p) {
   if (p.source === "github" && p.cited_snippet) {
     byId("qCode").hidden = false;
     byId("qPath").textContent = p.source_reference || "";
-    byId("qSnippet").textContent = p.cited_snippet;
+    // Zero-width break after "(" and "," so a long call wraps at its arguments, not mid-name.
+    byId("qSnippet").textContent = p.cited_snippet.replace(/([(,])(?=\S)/g, "$1\u200B");
   } else {
     byId("qCode").hidden = true;
   }
