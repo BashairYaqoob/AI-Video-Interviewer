@@ -9,5 +9,7 @@ from src.state import PrepState
 def parse_jd_node(state: PrepState, config) -> dict:
     document = parse_document(state.jd_path, doc_type="job_description")
     jd = parse_jd(document.text, llm=get_llm(config))
-    get_store(config).save_model(state.interview_id, "jd.json", jd)
+    store = get_store(config)
+    store.save_model(state.interview_id, "jd.json", jd)
+    store.update_meta(state.interview_id, role=jd.title)  # so the plan under review shows its role
     return {"jd": jd}

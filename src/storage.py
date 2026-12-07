@@ -10,8 +10,10 @@ the §6 paths always hold the most recently written interview.
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Type, TypeVar
@@ -43,6 +45,9 @@ def _now_iso() -> str:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:30] or "candidate"
+
+
+_META_LOCK = threading.Lock()
 
 
 class InterviewStore:
@@ -79,17 +84,22 @@ class InterviewStore:
         return json.loads(path.read_text(encoding="utf-8"))
 
     def update_meta(self, interview_id: str, **fields) -> dict:
-        record = self.meta(interview_id)
         if "status" in fields and fields["status"] not in STATUSES:
             raise ValueError(f"unknown status {fields['status']!r}")
-        record.update(fields, updated_at=_now_iso())
-        self._write_meta(interview_id, record)
+        # Prep nodes run in parallel and the web server writes meta too, so read-modify-write under a lock.
+        with _META_LOCK:
+            record = self.meta(interview_id)
+            record.update(fields, updated_at=_now_iso())
+            self._write_meta(interview_id, record)
         return record
 
     def _write_meta(self, interview_id: str, record: dict) -> None:
         folder = self.interview_dir(interview_id)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "meta.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+        # Write then rename, so a reader in another process never sees a half-written file.
+        tmp = folder / f"meta.json.{os.getpid()}.{threading.get_ident()}.tmp"
+        tmp.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        os.replace(tmp, folder / "meta.json")
 
     def list_interviews(self) -> list[dict]:
         if not self.interviews_dir.exists():
