@@ -46,6 +46,7 @@ def test_graph_pauses_for_recruiter_and_writes_prep_files(tmp_path):
     assert plan["github_grounded_count"] >= 3
     assert {"id", "text", "competency", "source", "source_reference", "difficulty", "follow_up_triggers"} <= set(plan["questions"][0])
     assert store.meta("jane-test")["status"] == "awaiting_review"
+    assert store.meta("jane-test")["role"] == "Junior AI Engineer"  # known before approval
 
 
 def test_resume_claims_not_in_the_pdf_are_dropped(tmp_path):

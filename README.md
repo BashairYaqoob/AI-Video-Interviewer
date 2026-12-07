@@ -92,6 +92,13 @@ live LiveKit call.
 | ![Candidate profile](docs/screenshots/candidate-profile.webp) | ![Compare candidates](docs/screenshots/compare.webp) |
 | **Candidate profile**: claimed vs verified vs missing | **Compare**: scores per competency, low confidence shown paler |
 
+![Plan review editor](docs/screenshots/plan-review.webp)
+
+**Plan review editor**: prep pauses here until a recruiter approves, edits or rejects the plan.
+The GitHub questions carry a "Code verified in repo" check, and the panel under each question
+explains why it was asked. This run used the eval persona's 8-question plan, so the validator
+flags it as short of the 12 it needs.
+
 Light theme only, vanilla HTML/CSS/ES modules with no build step. Design tokens are in
 `web/css/tokens.css`; the design rationale is in [docs/design/redesign-proposal.md](docs/design/redesign-proposal.md).
 
