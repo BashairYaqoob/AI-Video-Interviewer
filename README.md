@@ -80,8 +80,14 @@ labelled "Eval persona" everywhere, so the overview, scorecards and comparison h
 ### Screenshots
 
 Captured from a local server loaded with `scripts/seed_demo.py`. The "Sam Rivera" rows are the
-synthetic eval personas, not real candidates. The in-call view is not shown because it needs a
-live LiveKit call.
+synthetic eval personas, not real candidates.
+
+![The candidate room during an interview](docs/screenshots/interview.webp)
+
+**Candidate room, mid-interview.** The interviewer is the real TalkingHead avatar and every word
+on screen is the strong eval persona's transcript at 02:34, when Alex asks about code from the
+candidate's GitHub. The picture is rendered from the real room page without a live LiveKit call,
+so it is not a capture of a real interview.
 
 | | |
 |---|---|
